@@ -14,11 +14,13 @@
  */
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Error.h>
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
 #include <AK/Platform.h>
+#include <AK/Vector.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/File.h>
 #include <LibIPC/Forward.h>
@@ -42,6 +44,7 @@ public:
 
     // The far end of a channel, still in this process (taken over).
     explicit TransportHandle(cubit_channel* remote_end);
+    TransportHandle(cubit_channel* remote_end, ByteBuffer unprocessed_bytes, Vector<Attachment> unprocessed_attachments);
     explicit TransportHandle(ChannelTicket);
 
     ErrorOr<NonnullOwnPtr<Transport>> create_transport() const;
@@ -52,6 +55,8 @@ public:
 private:
     mutable cubit_channel* m_end { nullptr };
     mutable Optional<ChannelTicket> m_ticket;
+    mutable ByteBuffer m_unprocessed_bytes;
+    mutable Vector<Attachment> m_unprocessed_attachments;
 
     template<typename U>
     friend ErrorOr<void> encode(Encoder&, U const&);

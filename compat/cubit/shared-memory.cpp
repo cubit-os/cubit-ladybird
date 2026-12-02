@@ -285,8 +285,14 @@ extern "C" int __wrap_munmap(void* address, size_t length)
     return __real_munmap(address, length);
 }
 
+// Optional hook provided by LibIPC (compat/ipc/RawAttachment.cpp) to release
+// CuBit channel/ticket token fds when Rust drops an OwnedFd.
+extern "C" void cubit_port_raw_attachment_close(int fd) __attribute__((weak));
+
 extern "C" int __wrap_close(int fd)
 {
+    if (cubit_port_raw_attachment_close)
+        cubit_port_raw_attachment_close(fd);
     {
         Locker locker;
         if (auto* region = region_for(fd)) {

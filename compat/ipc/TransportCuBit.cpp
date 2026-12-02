@@ -13,6 +13,7 @@
  * allocated for it, and a frame that breaks them ends the transport.
  */
 #include <AK/AtomicRefCounted.h>
+#include <AK/ByteBuffer.h>
 #include <AK/Checked.h>
 #include <AK/Debug.h>
 #include <AK/ScopeGuard.h>
@@ -26,6 +27,7 @@
 #include <LibThreading/Thread.h>
 #include <cubit/channels.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sys/stat.h>
 
 // compat/cubit/shared-memory.cpp (linked into every CuBit program).
@@ -118,6 +120,123 @@ Error channel_error(long status)
     }
 }
 
+struct ChannelRelay {
+    cubit_channel* a { nullptr };
+    cubit_channel* b { nullptr };
+    Atomic<bool> stopping { false };
+    Atomic<int> refs { 2 };
+};
+
+struct RelaySide {
+    ChannelRelay* relay { nullptr };
+    bool forward { true };
+};
+
+bool relay_write_all(cubit_channel* dst, u8 const* data, size_t len, Atomic<bool>& stopping)
+{
+    while (len > 0) {
+        if (stopping.load(AK::MemoryOrder::memory_order_acquire))
+            return false;
+        long sent = cubit_channel_send(dst, data, len);
+        if (sent < 0)
+            return false;
+        if (sent == 0) {
+            int woke = cubit_channel_wait(dst, CUBIT_CHANNEL_WRITABLE, cubit_channel_now() + SEND_WAIT_SLICE_MS);
+            if (woke == CUBIT_CHANNEL_ENDED || (woke < 0 && woke != CUBIT_CHANNEL_TIMED_OUT && woke != CUBIT_CHANNEL_INTERRUPTED))
+                return false;
+            continue;
+        }
+        data += sent;
+        len -= static_cast<size_t>(sent);
+    }
+    return true;
+}
+
+void* channel_relay_thread(void* arg)
+{
+    auto* side = static_cast<RelaySide*>(arg);
+    auto* relay = side->relay;
+    cubit_channel* src = side->forward ? relay->a : relay->b;
+    cubit_channel* dst = side->forward ? relay->b : relay->a;
+    delete side;
+
+    u8 buf[READ_CHUNK_BYTES];
+    for (;;) {
+        if (relay->stopping.load(AK::MemoryOrder::memory_order_acquire))
+            break;
+        long got = cubit_channel_receive(src, buf, sizeof buf);
+        if (got > 0) {
+            if (!relay_write_all(dst, buf, static_cast<size_t>(got), relay->stopping))
+                break;
+            continue;
+        }
+        if (got < 0)
+            break;
+        int woke = cubit_channel_wait(src, CUBIT_CHANNEL_READABLE, CUBIT_CHANNEL_FOREVER);
+        if (woke == CUBIT_CHANNEL_ENDED || (woke < 0 && woke != CUBIT_CHANNEL_INTERRUPTED))
+            break;
+    }
+
+    relay->stopping.store(true, AK::MemoryOrder::memory_order_release);
+    cubit_channel_interrupt(dst);
+    if (relay->refs.fetch_sub(1, AK::MemoryOrder::memory_order_acq_rel) == 1) {
+        cubit_channel_close(relay->a);
+        cubit_channel_close(relay->b);
+        delete relay;
+    }
+    return nullptr;
+}
+
+ErrorOr<ChannelTicket> export_channel_relay(cubit_channel* existing, cubit_channel* via)
+{
+    cubit_channel* local = nullptr;
+    cubit_channel* remote = nullptr;
+    if (int status = cubit_channel_open(&local, &remote); status != 0) {
+        cubit_channel_close(existing);
+        return channel_error(status);
+    }
+    cubit_channel_ticket ticket {};
+    if (int status = cubit_channel_export(remote, via, &ticket); status != 0) {
+        cubit_channel_close(remote);
+        cubit_channel_close(local);
+        cubit_channel_close(existing);
+        return channel_error(status);
+    }
+    auto* relay = new ChannelRelay { existing, local };
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t t1, t2;
+    auto* s1 = new RelaySide { relay, true };
+    auto* s2 = new RelaySide { relay, false };
+    bool ok1 = pthread_create(&t1, &attr, channel_relay_thread, s1) == 0;
+    if (!ok1)
+        delete s1;
+    bool ok2 = ok1 && pthread_create(&t2, &attr, channel_relay_thread, s2) == 0;
+    if (!ok2)
+        delete s2;
+    pthread_attr_destroy(&attr);
+    if (!ok1) {
+        cubit_channel_close(existing);
+        cubit_channel_close(local);
+        delete relay;
+        return Error::from_errno(EAGAIN);
+    }
+    if (!ok2) {
+        relay->stopping.store(true, AK::MemoryOrder::memory_order_release);
+        cubit_channel_interrupt(existing);
+        if (relay->refs.fetch_sub(1, AK::MemoryOrder::memory_order_acq_rel) == 1) {
+            cubit_channel_close(relay->a);
+            cubit_channel_close(relay->b);
+            delete relay;
+        }
+        return Error::from_errno(EAGAIN);
+    }
+    ChannelTicket result;
+    __builtin_memcpy(result.words, ticket.words, sizeof result.words);
+    return result;
+}
+
 }
 
 // Lets the IO thread call the read hook on the owner's thread, as long as the transport is there.
@@ -136,11 +255,11 @@ ErrorOr<TransportCuBit::Paired> TransportCuBit::create_paired()
     return Paired { move(transport), TransportHandle { remote } };
 }
 
-ErrorOr<NonnullOwnPtr<TransportCuBit>> TransportCuBit::adopt_channel(cubit_channel* end)
+ErrorOr<NonnullOwnPtr<TransportCuBit>> TransportCuBit::adopt_channel(cubit_channel* end, ByteBuffer unprocessed_bytes)
 {
     if (!end)
         return Error::from_errno(EBADF);
-    return adopt_own(*new TransportCuBit(end));
+    return adopt_own(*new TransportCuBit(end, move(unprocessed_bytes)));
 }
 
 ErrorOr<NonnullOwnPtr<TransportCuBit>> TransportCuBit::from_socket(NonnullOwnPtr<Core::LocalSocket>)
@@ -158,10 +277,12 @@ TransportCuBit::TransportCuBit(NonnullOwnPtr<Core::LocalSocket>)
     dbgln("TransportCuBit: a socket is no CuBit channel; this transport is closed");
 }
 
-TransportCuBit::TransportCuBit(cubit_channel* end)
+TransportCuBit::TransportCuBit(cubit_channel* end, ByteBuffer unprocessed_bytes)
     : m_end(end)
     , m_is_open(true)
 {
+    if (!unprocessed_bytes.is_empty())
+        MUST(m_unprocessed_bytes.try_append(unprocessed_bytes.data(), unprocessed_bytes.size()));
     m_read_hook_relay = adopt_ref(*new ReadHookRelay);
     m_read_hook_relay->transport = this;
     m_io_thread = Threading::Thread::construct("IPC IO"sv, [this] { return io_thread_loop(); });
@@ -290,6 +411,8 @@ void TransportCuBit::notify_read_hook()
 intptr_t TransportCuBit::io_thread_loop()
 {
     for (;;) {
+        if (m_stopping.load(AK::MemoryOrder::memory_order_acquire))
+            return 0;
         u64 pass;
         {
             MutexLocker locker(m_incoming_mutex);
@@ -536,9 +659,17 @@ ErrorOr<void> TransportCuBit::post_message(MessageDataType bytes, Vector<Attachm
         switch (attachment.kind()) {
         case Attachment::Kind::Channel: {
             // This process's end leaves: met at the broker this channel leads to.
+            // If it is already met with a remote peer (second-hop transfer of a
+            // live transport), bridge it bidirectionally through a fresh channel.
             auto* end = attachment.release_channel();
             cubit_channel_ticket ticket;
-            if (int status = cubit_channel_export(end, m_end, &ticket); status != 0) {
+            int status = cubit_channel_export(end, m_end, &ticket);
+            if (status == CUBIT_CHANNEL_INVALID) {
+                auto bridged = TRY(export_channel_relay(end, m_end));
+                __builtin_memcpy(record.words, bridged.words, sizeof record.words);
+                break;
+            }
+            if (status != 0) {
                 cubit_channel_close(end);
                 return channel_error(status);
             }
@@ -745,9 +876,24 @@ bool TransportCuBit::try_send_mapped_loans()
 
 ErrorOr<TransportHandle> TransportCuBit::release_for_transfer()
 {
-    // FIXME: move a used end to another process (its unread bytes and the
-    //        peer's view of it go with it).
-    return Error::from_errno(ENOTSUP);
+    if (!m_end)
+        return Error::from_errno(ENOTCONN);
+    m_is_open.store(false, AK::MemoryOrder::memory_order_relaxed);
+    m_stopping.store(true, AK::MemoryOrder::memory_order_release);
+    cubit_channel_interrupt(m_end);
+    if (m_io_thread) {
+        (void)m_io_thread->join();
+        m_io_thread = nullptr;
+    }
+    if (m_read_hook_relay)
+        m_read_hook_relay->transport = nullptr;
+    MutexLocker locker(m_send_mutex);
+    if (!m_end)
+        return Error::from_errno(ENOTCONN);
+    (void)send_mapped_loans_locked();
+    auto unprocessed = TRY(ByteBuffer::copy(m_unprocessed_bytes));
+    m_unprocessed_bytes.clear();
+    return TransportHandle { exchange(m_end, nullptr), move(unprocessed), {} };
 }
 
 }
