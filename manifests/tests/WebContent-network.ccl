@@ -1,0 +1,20 @@
+# TEST ONLY, never shipped (compat/tests/sandbox-check.cpp): WebContent's own
+# manifest (manifests/WebContent.ccl) plus outbound TCP, which no WebContent
+# may hold. Packaged as ladybird-webcontent-network.app around the same
+# WebContent program, which must refuse to run with it (the CuBit sandbox,
+# compat/sandbox/SandboxCuBit.cpp).
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.webcontent-network-test"
+  version => "2026.47.8"
+  requests => [
+    (service "launcher" "launcher") (Request.Offerable_Self "self-offer")
+    (service "filesystem" "filesystem")
+    (network Network_Action.TCP_Connect "0.0.0.0" 96 1 65535 true 1 "network")
+    (service "logstore" "logstore")]
+  optional => ["logstore"]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

@@ -1,0 +1,18 @@
+# Ladybird's MediaServer (WEB-006): demuxes and software-decodes untrusted
+# audio and video streams (VP8, VP9, AV1 via dav1d, Theora, Opus, Vorbis,
+# FLAC, MP3). Least privilege: channels, read-only ICU data (@system/ladybird/data),
+# and optional logstore. No network, no profile, no write, no audio hardware, no display.
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.mediaserver"
+  version => "2026.47.8"
+  requests => [
+    (service "launcher" "launcher") (Request.Offerable_Self "self-offer")
+    (service "filesystem" "filesystem")
+    (service "logstore" "logstore")]
+  optional => ["logstore"]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

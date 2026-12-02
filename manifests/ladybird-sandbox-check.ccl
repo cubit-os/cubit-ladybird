@@ -1,0 +1,24 @@
+# ladybird-sandbox-check (compat/tests/sandbox-check.cpp, WEB-006 phase e):
+# the helpers' CuBit sandbox refuses a WebContent holding more than its own.
+# Run by a launcher with Ladybird_Parameters and the bundle (read-only) and
+# a profile (read-write) delegated, it launches WebContent with the profile
+# delegated too, the test-only network variant, and WebContent as the Hub
+# does. It holds what it passes on: the network (one connection, for the
+# variant) and its offerable self (a child may declare only what its
+# launcher has).
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.sandbox-check"
+  version => "2026.47.8"
+  requests => [
+    (service "process-manager" "process-manager") (service "launch" "launch")
+    (service "launcher" "launcher") (Request.Offerable_Self "self-offer")
+    (service "filesystem" "filesystem") (service "logstore" "logstore")
+    (network Network_Action.TCP_Connect "0.0.0.0" 96 1 65535 true 1 "network")]
+  optional => ["logstore" "launcher"]
+  may_launch => [(Launch "ladybird-webcontent.app") (Launch "ladybird-webcontent-network.app")]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

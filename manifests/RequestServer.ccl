@@ -1,0 +1,20 @@
+# Ladybird's RequestServer (WEB-006 phase b): the browser's network client.
+# Outbound TCP with names resolved by netstack (agent 3's scope,
+# net/request-check.ccl), its channels (launcher, self-offer), and read
+# access to the places the Hub delegates: ICU's data and the root
+# certificates its certificate parameter names.
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.requestserver"
+  version => "2026.47.8"
+  requests => [
+    (service "launcher" "launcher") (Request.Offerable_Self "self-offer")
+    (service "filesystem" "filesystem")
+    (network Network_Action.TCP_Connect "0.0.0.0" 96 1 65535 true 24 "network")
+    (service "logstore" "logstore")]
+  optional => ["logstore"]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

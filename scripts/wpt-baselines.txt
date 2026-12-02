@@ -1,0 +1,12 @@
+# WPT baselines (scripts/wpt-hosted.sh): tests fully passing per subset, the
+# WEB-001 measure. Recorded 2026-11-26 on upstream's Linux build at the pin
+# (Ladybird 0be55a57, JIT off), sandbox on, WPT 2609185b, testharness and
+# reftest, in the port's CI container on Chungus. A run passes a subset
+# when it fully passes at least this many; raise a line when a run beats it.
+# subset   tests  fully-passing
+url        79     78
+encoding   1347   1319
+dom        816    701
+fetch      963    575
+html       10778  7828
+css        34644  24505

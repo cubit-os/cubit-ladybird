@@ -1,0 +1,33 @@
+# The browser core headless (WEB-006 phase d): agent 2's smoke program
+# (frontend/tests/hub_smoke.cpp, unmodified), the browser window's core
+# without the window. It starts the Hub (which starts WebContent,
+# RequestServer, ImageDecoder and the Compositor), loads each URL it is
+# given, and saves what the window would show as PNG files in its --out
+# place. CuBit's headless test ladybird-page (tests/ladybird/page) launches
+# it with its arguments and these places:
+# - install_root, read-only (the bundle: ICU's data, the root certificates,
+#   Ladybird's resources, the fonts and the test's pages), and profile,
+#   read-write: both passed on to the Hub, as the window does;
+# - --out, read-write: where its PNG files go.
+# It holds what the Hub's manifest asks for (a child may declare only what
+# its launcher has): its launches, files, the network scope the Hub passes
+# on to RequestServer, and its offerable self, which introduces the Hub's
+# channels. No display: it draws nothing.
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.browser-smoke"
+  version => "2026.47.8"
+  requests => [
+    (Request.Offerable_Self "self-offer")
+    (service "process-manager" "process-manager") (service "launch" "launch")
+    (service "filesystem" "filesystem")
+    (network Network_Action.TCP_Connect "0.0.0.0" 96 1 65535 true 48 "network")
+    (service "mixer" "mixer")
+    (service "logstore" "logstore")]
+  optional => ["mixer" "logstore"]
+  may_launch => [(Launch "ladybird-hub.app")]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

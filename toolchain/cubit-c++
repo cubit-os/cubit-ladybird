@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The CuBit build's C++ compiler (toolchain/cubit.cmake): CuBit's cubit-c++,
+# with the reproducible-path prefix maps (prefix-maps.sh).
+set -euo pipefail
+repo=${CUBIT_REPO:?CUBIT_REPO names the CuBit checkout}
+source "$(dirname "${BASH_SOURCE[0]}")/prefix-maps.sh"
+exec "$repo/userspace/libc/cubit-c++" "${prefix_maps[@]}" "$@"

@@ -1,0 +1,17 @@
+# Ladybird for CuBit (WEB-006), pinned by commit: git checks every object
+# against its hash, so the commit is the content address. Nothing of
+# Ladybird is copied into this repository; CuBit's build files live here,
+# outside its tree, and Ladybird is built unmodified.
+# name commit url
+# Release branch release/2026.47 at tag 2026.47.8.
+ladybird 0be55a57cc07ed258362c631a13a10bb4f6d707a https://github.com/LadybirdBrowser/ladybird.git
+# Ladybird's vcpkg.json builtin-baseline (checkout.sh checks they agree).
+vcpkg 8f363bdc11359ede4bc51e5eb32a2617538049c8 https://github.com/microsoft/vcpkg.git
+# The ECMAScript conformance suite (tc39/test262 main, 2026-11-24), and
+# Ladybird's driver for it (LadybirdBrowser/libjs-test262, the Linux
+# reference runs: scripts/test262-reference.sh).
+test262 4db99ac4dc8924279ae07ed3246385924e878519 https://github.com/tc39/test262.git
+libjs-test262 0090e44c102c4fb23174f23d4442041f9033c7cf https://github.com/LadybirdBrowser/libjs-test262.git
+# web-platform-tests (master, 2026-11-26), for the WPT subsets on the Linux
+# twin (scripts/wpt-hosted.sh).
+wpt 2609185b262f6a96aa8bf1f0fbaca14dbd9a2cda https://github.com/web-platform-tests/wpt.git

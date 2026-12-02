@@ -1,0 +1,27 @@
+# Port files swapped in at configure time (compat/cubit-overlay.cmake reads
+# this list and checks every upstream hash first). Formats:
+#   source TARGET UPSTREAM_PATH UPSTREAM_SHA256 REPLACEMENT_PATH
+#   header UPSTREAM_PATH UPSTREAM_SHA256 OVERLAY_PATH
+#   rust CRATE_PATH UPSTREAM_PATH UPSTREAM_SHA256 REPLACEMENT_PATH
+# Paths: UPSTREAM_PATH in Ladybird's tree, REPLACEMENT_PATH in this
+# repository, OVERLAY_PATH under compat/overlay/include.
+
+# LibIPC's transport on CuBit (phase b): messages over a CuBit channel
+# (<cubit/channels.h>), never a socket. Transport is TransportCuBit
+# (overlay/include/LibIPC/TransportCuBit.h, a port header, not a
+# replacement); an attachment may be a channel end or a ticket as well as
+# a descriptor; a TransportHandle is a channel end; a helper's startup
+# transport is its launch channel (compat/launch).
+header Libraries/LibIPC/Forward.h 245f46111b66a6337c67dda7d92757eda710612943af2fd6fc2733502306c523 LibIPC/Forward.h
+header Libraries/LibIPC/Transport.h ea69e0b773d49b5e807d6c0565e8886bf78b82895d6a0a23fc262bcc9c04f7dc LibIPC/Transport.h
+header Libraries/LibIPC/Attachment.h e12fb4655deaf4b7f1cf1ea890d5078dffc0cc6d3f4c8767cbd241a95d101a17 LibIPC/Attachment.h
+header Libraries/LibIPC/TransportHandle.h 7a84707797ff7528f2d055d81f14ab65a05db0fe896e538019fd4182bf7b48f8 LibIPC/TransportHandle.h
+source LibIPC Libraries/LibIPC/TransportSocket.cpp 44efca9866401338612d64fd4d78a216ebdc88375bffb26824cad084d1bdbdf5 compat/ipc/TransportCuBit.cpp
+source LibIPC Libraries/LibIPC/Attachment.cpp c1242db35c58f309a153ef8deb9bb34f32d61a321f273813811e5b467c1947e9 compat/ipc/Attachment.cpp
+source LibIPC Libraries/LibIPC/TransportHandle.cpp 88b7e803e87f9b9787cdd7684025123792b3e072dd2da1f9fe3e37772c0803e4 compat/ipc/TransportHandle.cpp
+source LibIPC Libraries/LibIPC/StartupTransport.cpp f16737ce24fdcfff1aaafe77129bb0ae8777ec1f72d342c803a3fc5a3d813dc8 compat/ipc/StartupTransport.cpp
+# Helpers are manifest launches with a launch channel (compat/launch), not
+# a socket pair, file actions and SOCKET_TAKEOVER.
+source LibWebView Libraries/LibWebView/Process.cpp b9b4d6662e8ff2c2440beb3f91ec3bc6af8e6fa1dbfcc3ff61fb2102190b7545 compat/webview/Process.cpp
+# Core::Process::spawn is a manifest launch through procmgr (no fork or exec).
+source LibCore Libraries/LibCore/Process.cpp 31861f75b93e4b3d738ee77ccbcbe48797284502eff0b4fd1237d54eef77c64a compat/core/Process.cpp

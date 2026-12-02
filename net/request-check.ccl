@@ -1,0 +1,28 @@
+# ladybird-request-check (net/request-check.cpp): RequestServer's resolver,
+# curl and OpenSSL set-up, without its IPC, built unmodified from
+# Ladybird's sources as a Linux/musl program (scripts/build-browser.sh) with
+# this manifest added after the link. Outbound TCP with names resolved by
+# netstack (the CuBit libc's getaddrinfo), the same scope RequestServer
+# needs; its launcher delegates the place holding the root certificates.
+# Certificate validity needs the wall clock, which the libc reads from
+# clock.svc's publication (the startup plan starts clock.svc).
+# What it writes to descriptors 1 and 2 goes to its unix.stdout and
+# unix.stderr outlets. Its typed launch parameters are every Ladybird
+# program's (manifests/js.ccl): icu_data, ICU's data file, and certificate,
+# the root bundle (its launcher also passes it as --certificate, as Hub does
+# RequestServer's).
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.request-check"
+  version => "2026.47.8"
+  requests => [
+    (service "filesystem" "filesystem")
+    # The libc's diagnostics (CuBit.Libc_Log).
+    (service "logstore" "logstore")
+    (network Network_Action.TCP_Connect "0.0.0.0" 96 1 65535 true 32 "network")]
+  optional => ["logstore"]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

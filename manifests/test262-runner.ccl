@@ -1,0 +1,29 @@
+# Ladybird's test262-runner (WEB-006 phase a): LibJS with the JIT compiled out,
+# built unmodified as a Linux/musl program (scripts/build-js.sh)
+# with this manifest added after the link. It holds no places of its own:
+# its launcher delegates the ones that hold test262 and ICU's data. It
+# reads the paths of the tests to run from descriptor 0, the unix.stdin
+# inlet its launcher lends and feeds; one RESULT line per test goes to
+# descriptor 1, unix.stdout (128 pages: a batch's results fit while the
+# launcher reads), and diagnostics to unix.stderr.
+# Typed launch parameters (no environment), one record every Ladybird
+# program declares, so they share one signature (compat/identity.sh):
+# icu_data, where ICU's data file is, for Ladybird's own LADYBIRD_ICU_DATA
+# lookup (compat/cubit/icu-data-parameter.cpp); certificate, the CA bundle
+# RequestServer is given as --certificate ("" for none, and for programs
+# that make no connections).
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.test262-runner"
+  version => "2026.47.8"
+  requests => [
+    (service "filesystem" "filesystem")
+    # The libc's diagnostics (CuBit.Libc_Log).
+    (service "logstore" "logstore")]
+  optional => ["logstore"]
+  inlets => [(Inlet "unix.stdin" Element.Text pages => 16)]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 128)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 0 "unix.stdin") (Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

@@ -1,0 +1,4 @@
+/* A GNU ld script under the name libedit looks for (-lncurses), as Linux
+   distributions install it: vcpkg builds ncurses wide only (libncursesw).
+   Ladybird's own Linux build takes ncurses from the host instead. */
+INPUT(-lncursesw)

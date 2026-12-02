@@ -1,0 +1,17 @@
+# Files the build takes besides vcpkg's ports, fetched by build-deps.sh
+# --fetch into $LADYBIRD_WORK/deps/files and checked against these hashes.
+# name sha256 url
+#
+# ply, the one Python package a port installs (ANGLE's code generators;
+# its portfile pip-installs "ply"). The offline build's pip finds it here.
+ply-3.11-py2.py3-none-any.whl 096f9b8350b65ebd2fd1346b12452efe5b9607f7482813ffca50c22722a807ce https://files.pythonhosted.org/packages/a3/58/35da89ee790598a0700ea49b2a66594140f44dec458c07e8e3d4979137fc/ply-3.11-py2.py3-none-any.whl
+# The root certificates RequestServer trusts (curl's extract of Mozilla's
+# store, 2026-11-05; its published .sha256 matches), staged in its bundle.
+cacert-2026-11-05.pem 427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285 https://curl.se/ca/cacert-2026-11-05.pem
+# Chromium's HSTS preload list, which Ladybird's configure downloads from
+# Chromium's main branch (Meta/CMake/hsts_preload.cmake), unpinned. Pinned
+# here at the last change before Ladybird's pin (chromium ba9567c4,
+# 2026-11-18); build-browser.sh configures with ENABLE_NETWORK_DOWNLOADS=OFF
+# and puts it where Ladybird looks. Gitiles serves it base64-encoded; the
+# hash is of the decoded file.
+transport_security_state_static.json 4ca12234c89e6367bcdcf1b899326cb46765a7441188c1524c9bdfed39fb3f31 https://chromium.googlesource.com/chromium/src/+/ba9567c435afe2bb2e71d1a348b3c65790a572db/net/http/transport_security_state_static.json?format=TEXT base64

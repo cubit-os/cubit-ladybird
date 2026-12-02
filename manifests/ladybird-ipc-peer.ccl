@@ -1,0 +1,20 @@
+# ladybird-ipc-peer (compat/tests/ipc-peer.cpp, WEB-006 phase b): LibIPC
+# between two CuBit processes. Run by a launcher with Ladybird_Parameters,
+# it launches itself as its child; the child reaches it through its
+# launcher endpoint (optional: the first one's launcher is the test), and
+# both offer their offerable self so channels can be introduced.
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.ipc-peer"
+  version => "2026.47.8"
+  requests => [
+    (service "process-manager" "process-manager") (service "launch" "launch")
+    (service "launcher" "launcher") (Request.Offerable_Self "self-offer")
+    (service "filesystem" "filesystem") (service "logstore" "logstore")]
+  optional => ["logstore" "launcher"]
+  may_launch => [(Launch "ladybird-ipc-peer.app")]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

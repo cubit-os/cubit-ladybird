@@ -1,0 +1,11 @@
+# The recorded baselines of scripts/regress.sh: a test passes when its
+# number is at least its baseline. Raise one when a run beats it; lower
+# one only with the reason in the commit.
+# test            metric                                          baseline  since
+ladybird-js       check.js-sections-passed                        16        2026-11-26 (16 of 16)
+ladybird-test262  tests-passed                                    53228     2026-11-26 (of 53801, JIT off)
+ladybird-net      fixture-fetched-on-CuBit                        1         2026-11-26 (the HTTPS fixture, by address)
+hosted-net        fixture-fetched-on-the-Linux-twin               1         2026-11-26 (the HTTPS fixture, by address)
+# With REGRESS_SITES only (needs the internet): the real sites fetched by name.
+ladybird-net-sites URLs-fetched-on-CuBit-by-name                  3         2026-11-26 (example.com, ladybird.org, www.wikipedia.org)
+hosted-net-sites  URLs-fetched-on-the-twin-by-name                3         2026-11-26 (the same three)

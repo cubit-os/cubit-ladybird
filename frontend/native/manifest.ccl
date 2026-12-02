@@ -1,0 +1,54 @@
+# The browser window (WEB-006 phase c): Ladybird's UI process on CuBit, a
+# CuBit.UI toolkit window over Desktop. It launches the Hub (which launches
+# the other Ladybird programs) and passes it Ladybird_Parameters made from
+# its own Browser_Parameters, and the places they name. Its clipboard is Desktop's, on Desktop's
+# gesture tickets.
+#
+# It holds what the Hub's manifest asks for (a child may declare only what
+# its launcher has; manifests/Hub.ccl): launches (process-manager, launch),
+# files (filesystem, and the two places it delegates, both named by its
+# Ladybird_Parameters: install_root, read-only (@system/ladybird), with ICU's data, Ladybird's
+# resources and the root certificates; profile, read-write (@system/ladybird-profile), the browser's
+# config/, data/ and cache/, where its own history and bookmarks live
+# too), the network scope the Hub passes on to RequestServer (48
+# connections shared across the Hub and all per-site RequestServers via
+# NET-001 Install_Within), and its
+# offerable self, which introduces the Hub's channels.
+# Its parameters: Ladybird_Parameters' fields (passed on to the Hub as its
+# Ladybird_Parameters) and the window's own: start_url, the first tab's
+# address ("" is about:blank; http, https, file or data only).
+# Every field has a default, the installed bundle's own files
+# (scripts/stage-frontend.sh checks they are in the stage), so a launch
+# without a value (Desktop's Apps menu, UI-062) gets them all: the bundle
+# at @system/ladybird, the profile at @system/ladybird-profile, UTC, and
+# about:blank.
+(type Browser_Parameters
+  (record (icu_data String "@system/ladybird/data/icudt78l.dat")
+          (certificate String "@system/ladybird/certs/cacert-2026-11-05.pem")
+          (install_root String "@system/ladybird")
+          (profile String "@system/ladybird-profile")
+          (time_zone String "")
+          (start_url String "")))
+(Executable_Manifest
+  identity => "org.ladybird.browser"
+  version => "2026.47.8"
+  # Its name for people: the task button's label (UI-061; CuBit branch ui-taskbar).
+  app => (App_Declaration.Declared (App_Presentation name => "Ladybird"))
+  requests => [
+    (service "desktop" "desktop")
+    (Request.Offerable_Self "self-offer")
+    (service "process-manager" "process-manager") (service "launch" "launch")
+    (service "filesystem" "filesystem")
+    (network Network_Action.TCP_Connect "0.0.0.0" 96 1 65535 true 48 "network")
+    (service "mixer" "mixer")
+    (service "logstore" "logstore")]
+  optional => ["mixer" "logstore"]
+  scopes => [
+    (filesystem [File_Right.Read] "@system/ladybird")
+    (filesystem [File_Right.Read File_Right.Write File_Right.Create] "@system/ladybird-profile")]
+  may_launch => [(Launch "ladybird-hub.app")]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Browser_Parameters"))

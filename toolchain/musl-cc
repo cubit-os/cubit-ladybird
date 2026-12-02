@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The hosted twin's C compiler (toolchain/linux-musl.cmake): the musl cross
+# gcc that userspace/libc/cubit-cc uses, with the same code-generation
+# flags, linked statically against its own musl.
+set -euo pipefail
+export NIX_HARDENING_ENABLE=""
+cross=$(cat "${CUBIT_REPO:?CUBIT_REPO names the CuBit checkout}/userspace/libc/build/cross-gcc")
+source "$(dirname "${BASH_SOURCE[0]}")/prefix-maps.sh"
+common=(-fno-pie -mno-red-zone -fno-stack-protector "${prefix_maps[@]}")
+for a in "$@"; do
+    case $a in -c|-S|-E) exec "$cross/bin/x86_64-unknown-linux-musl-gcc" "${common[@]}" "$@" ;; esac
+done
+exec "$cross/bin/x86_64-unknown-linux-musl-gcc" "${common[@]}" -no-pie -static "$@"

@@ -1,0 +1,20 @@
+# Ladybird's VideoDecoderServer (WEB-006): isolated video decoder helper
+# queried by MediaServer for video decoding capabilities. On CuBit without
+# Vulkan video hardware acceleration, it runs strictly confined with zero
+# hardware, zero network, zero profile, and read-only ICU data only
+# (@system/ladybird/data) so MediaServer connects cleanly and falls back to
+# its built-in software FFmpeg decoders without crashing.
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.videodecoderserver"
+  version => "2026.47.8"
+  requests => [
+    (service "launcher" "launcher") (Request.Offerable_Self "self-offer")
+    (service "filesystem" "filesystem")
+    (service "logstore" "logstore")]
+  optional => ["logstore"]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

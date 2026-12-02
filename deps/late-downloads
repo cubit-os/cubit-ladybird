@@ -1,0 +1,12 @@
+# What a port's build fetches after its first build step, which vcpkg's
+# --only-downloads therefore never reaches (it stops a portfile there), so
+# build-deps.sh --fetch puts it into vcpkg's downloads itself, as the port
+# would. A pin move that changes one stops the offline build loudly
+# (x-block-origin), naming the file.
+# kind name pin url
+#   sha512: a vcpkg_download_distfile, checked against the SHA-512 its port pins
+#   git:    a vcpkg_from_git, archived as vcpkg does (git archive of the commit)
+#
+# ANGLE (Ladybird's overlay port, Meta/CMake/vcpkg/overlay-ports/angle):
+sha512 include_CMakeLists.txt a7ddf3c6df7565e232f87ec651cc4fd84240b8866609e23e3e6e41d22532fd34c70e0f3b06120fd3d6d930ca29c1d0d470d4c8cb7003a66f8c1a840a42f32949 https://github.com/WebKit/WebKit/raw/0742522b24152262b04913242cb0b3c48de92ba0/Source/ThirdParty/ANGLE/include/CMakeLists.txt
+git angle-4028ebf8710ee39d2286cb0f847f9b95c59f84d8.tar.gz 4028ebf8710ee39d2286cb0f847f9b95c59f84d8 https://chromium.googlesource.com/chromium/src/third_party/zlib

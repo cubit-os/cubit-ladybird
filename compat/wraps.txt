@@ -1,0 +1,21 @@
+# The compatibility layer's link-time wraps (-Wl,--wrap=SYMBOL), read by
+# every build script (scripts/build-js.sh, scripts/build-browser.sh), so js,
+# test262-runner and the browser's helpers get the same shims. One per line:
+#   VARIANT:SOURCE:SYMBOL
+# VARIANT is cubit (CuBit programs) or twin (the hosted linux-musl twin);
+# SOURCE is relative to the port repository; SYMBOL is the libc function
+# the source's __wrap_SYMBOL replaces.
+cubit:compat/cubit/shared-file-mappings.cpp:mmap
+cubit:compat/cubit/icu-data-parameter.cpp:getenv
+twin:compat/linux-musl/main-thread-stack.cpp:pthread_getattr_np
+cubit:compat/cubit/self-executable.cpp:readlink
+cubit:compat/cubit/shared-memory.cpp:memfd_create
+cubit:compat/cubit/shared-memory.cpp:ftruncate
+cubit:compat/cubit/shared-memory.cpp:fstat
+cubit:compat/cubit/shared-memory.cpp:fcntl
+cubit:compat/cubit/shared-memory.cpp:pread
+cubit:compat/cubit/shared-memory.cpp:dup
+cubit:compat/cubit/shared-memory.cpp:close
+cubit:compat/cubit/shared-memory.cpp:munmap
+cubit:compat/cubit/shared-memory.cpp:read
+cubit:compat/cubit/shared-memory.cpp:write

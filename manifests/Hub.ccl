@@ -1,0 +1,41 @@
+# Ladybird's Hub (WEB-006 phase b): the broker of the browser's processes.
+# It launches every helper (compat/webview/Process.cpp, launch_program) with
+# its own Ladybird_Parameters and the one place each may read, and its
+# libc meets the channels they hand each other (<cubit/channels.h>).
+# - launcher: its way to the UI (or the test) that launched it;
+# - self-offer: so the UI can introduce it, and so its helpers may declare
+#   theirs (a child may declare only what its launcher has);
+# - process-manager, launch: its launches;
+# - network: RequestServer's scope, which it can give only by holding it.
+#   8 connections: netstack reserves a scope's connections for every holder
+#   on the way down (window or launcher, Hub, each RequestServer), from one
+#   pool of 64 (network_channel_handles.ads), and the Hub runs a
+#   RequestServer per site: with 12 each, the third RequestServer of a
+#   headless run was refused (launcher, smoke, Hub, two RequestServers: 60);
+#   with 8, five fit;
+#   every IPv4 address: netstack's scopes are 128-bit (one address type,
+#   IPv4 as ::ffff:a.b.c.d), so "0.0.0.0" 96 is ::ffff:0:0/96; "::" 0 (IPv6
+#   too) once the libc connects TCP over IPv6;
+# - filesystem: the places its launcher delegates (ICU's data, the roots).
+# It has no display: the Compositor and the UI show what WebContent paints.
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.hub"
+  version => "2026.47.8"
+  requests => [
+    (service "launcher" "launcher") (Request.Offerable_Self "self-offer")
+    (service "process-manager" "process-manager") (service "launch" "launch")
+    (service "filesystem" "filesystem")
+    (network Network_Action.TCP_Connect "0.0.0.0" 96 1 65535 true 48 "network")
+    (service "mixer" "mixer")
+    (service "logstore" "logstore")]
+  optional => ["mixer" "logstore"]
+  may_launch => [(Launch "ladybird-webcontent.app") (Launch "ladybird-requestserver.app")
+    (Launch "ladybird-imagedecoder.app") (Launch "ladybird-compositor.app")
+    (Launch "ladybird-mediaserver.app") (Launch "ladybird-audioserver.app")
+    (Launch "ladybird-videodecoderserver.app")]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

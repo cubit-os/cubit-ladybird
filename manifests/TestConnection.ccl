@@ -1,0 +1,18 @@
+# Ladybird's Tests/LibIPC/TestConnection (WEB-006 phase b), built unmodified
+# for CuBit: LibIPC's Connection over TransportCuBit, whose channels here
+# stay within the process (create_paired). It needs nothing but memory and
+# ICU's data file, in the place its launcher delegates: no network, no
+# launcher. Its verdicts go to unix.stderr.
+# Typed launch parameters: the one record every Ladybird program declares
+# (manifests/js.ccl).
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.testconnection"
+  version => "2026.47.8"
+  requests => [(service "filesystem" "filesystem") (service "logstore" "logstore")]
+  optional => ["logstore"]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

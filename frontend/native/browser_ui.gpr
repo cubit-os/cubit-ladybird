@@ -1,0 +1,45 @@
+--  The browser window's Ada half on CuBit (WEB-006 phase c2): the window
+--  (Browser_Native), its view (frontend/app) and CuBit's toolkit, as one
+--  standalone static library on CuBit's user runtime. The program's main
+--  is C++ (main.cpp; frontend/CMakeLists.txt links it with the core and
+--  Ladybird's libraries), so elaboration is explicit (Library_Auto_Init
+--  false: main calls cubit_browser_uiinit).
+--
+--  Built by frontend/CMakeLists.txt for the cubit variant, in CuBit's Nix
+--  shell with its native gprbuild configuration (CuBit's
+--  `make -C kernel print-native-gprbuild-config`), with
+--  GPR_PROJECT_PATH naming CuBit's userspace/lib/ui (fonts_native.gpr,
+--  toolkit_flags.gpr) and -XCUBIT=<CuBit checkout> -XOUT=<build directory>.
+--
+--  Copyright (C) 2026 Jon Andrew
+--  SPDX-License-Identifier: GPL-3.0-or-later
+with "fonts_native.gpr";
+with "toolkit_flags.gpr";
+
+library project Browser_UI is
+   Cubit := external ("CUBIT");
+   Out_Dir := external ("OUT");
+   for Languages use ("Ada");
+   for Source_Dirs use
+     (".", "../app",
+      Cubit & "/userspace/lib/ui", Cubit & "/userspace/lib/input",
+      Cubit & "/userspace/lib/theme", Cubit & "/userspace/lib/compositor",
+      Cubit & "/userspace/lib/display", Cubit & "/userspace/allocator/src");
+   for Object_Dir use Out_Dir & "/obj";
+   for Library_Dir use Out_Dir & "/lib";
+   for Library_Name use "cubit_browser_ui";
+   for Library_Kind use "static";
+   for Library_Interface use ("browser_native", "browser_secondary_stack");
+   for Library_Standalone use "standard";
+   for Library_Auto_Init use "false";
+   for Runtime ("Ada") use Cubit & "/userspace/runtime";
+   --  As every CuBit user program: no red zone; SSE2 for the pixel loops,
+   --  MMX off (it aliases the x87 stack).
+   Ada_Switches := ("-O2", "-gnat2022", "-gnatwa", "-fstack-usage", "-fomit-frame-pointer", "-mno-red-zone",
+                    "-fno-pic", "-mno-mmx", "-msse", "-msse2");
+   package Compiler extends Toolkit_Flags.Compiler is
+      for Default_Switches ("Ada") use Ada_Switches;
+      --  The secondary stack is the runtime's own business, on purpose.
+      for Switches ("browser_secondary_stack.adb") use Ada_Switches & ("-gnatwI");
+   end Compiler;
+end Browser_UI;

@@ -1,0 +1,27 @@
+# Ladybird's Compositor (WEB-006 phase d): it paints WebContent's display
+# lists into the backing stores the UI shows. The Hub launches it
+# (compat/webview/Process.cpp) with its Ladybird_Parameters and only the
+# bundle (install_root, read-only: fonts and resources), never the
+# profile: it keeps no state.
+# - launcher: its launch channel to the Hub; self-offer: the channels the
+#   Hub introduces it to (WebContent's, the UI's);
+# - display-timing (optional): Desktop's read-only display timing page,
+#   which paces its frames by the display's latch
+#   (compositor/VSyncSchedulerCuBit.cpp); without it (headless, or no
+#   Desktop) it keeps upstream's timer grid.
+# No network and no display of its own.
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.compositor"
+  version => "2026.47.8"
+  requests => [
+    (service "launcher" "launcher") (Request.Offerable_Self "self-offer")
+    (service "filesystem" "filesystem")
+    (Request.Publication "display-timing")
+    (service "logstore" "logstore")]
+  optional => ["logstore" "display-timing"]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

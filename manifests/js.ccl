@@ -1,0 +1,32 @@
+# Ladybird's js shell (WEB-006 phase a): LibJS with the JIT compiled out,
+# built unmodified as a Linux/musl program (scripts/build-js.sh)
+# with this manifest added after the link. It holds no places of its own:
+# its launcher delegates the ones that hold the scripts it runs and ICU's
+# data. What it writes to descriptors 1 and 2 goes to its unix.stdout and
+# unix.stderr outlets.
+# Typed launch parameters (no environment), one record every Ladybird
+# program declares, so they share one signature (compat/identity.sh):
+# icu_data, where ICU's data file is, for Ladybird's own LADYBIRD_ICU_DATA
+# lookup (compat/cubit/icu-data-parameter.cpp); certificate, the CA bundle
+# RequestServer is given as --certificate ("" for none, and for programs
+# that make no connections); install_root, the read-only place of the staged
+# bundle (resources under share/Lagom; the program's own path is
+# install_root/bin/<name>, compat/cubit/self-executable.cpp); profile, the
+# read-write place of the user's profile, whose config/, data/ and cache/
+# are XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_CACHE_HOME and which is HOME
+# ("" for page processes: no profile); time_zone, an IANA name, TZ ("" is
+# UTC). compat/cubit/icu-data-parameter.cpp answers getenv from them.
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.js"
+  version => "2026.47.8"
+  requests => [
+    (service "filesystem" "filesystem")
+    # The libc's diagnostics (CuBit.Libc_Log).
+    (service "logstore" "logstore")]
+  optional => ["logstore"]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

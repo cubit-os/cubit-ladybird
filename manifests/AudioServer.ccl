@@ -1,0 +1,20 @@
+# Ladybird's AudioServer (WEB-006): mixes per-tab audio streams and plays
+# them through CuBit's mixer service (optional; when absent, falls back to
+# Ladybird's NullPlaybackStream so media clocks stay paced). Least privilege:
+# channels, read-only ICU data (@system/ladybird/data), optional mixer,
+# optional logstore. No network, no profile, no write, no display.
+(type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
+(Executable_Manifest
+  identity => "org.ladybird.audioserver"
+  version => "2026.47.8"
+  requests => [
+    (service "launcher" "launcher") (Request.Offerable_Self "self-offer")
+    (service "filesystem" "filesystem")
+    (service "mixer" "mixer")
+    (service "logstore" "logstore")]
+  optional => ["mixer" "logstore"]
+  outlets => [
+    (Outlet "unix.stdout" Element.Text pages => 4)
+    (Outlet "unix.stderr" Element.Text pages => 4)]
+  descriptors => [(Descriptor 1 "unix.stdout") (Descriptor 2 "unix.stderr")]
+  parameters => (Parameter_Signature.Declared "Ladybird_Parameters"))

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The CuBit build's C compiler (toolchain/cubit.cmake): CuBit's cubit-cc,
+# driving the musl cross gcc that cubit-c++ uses (CUBIT_CC_DRIVER) instead
+# of the build machine's (glibc) gcc, so C and C++ see one compiler. And
+# cubit-cc's -nostdinc also drops gcc's implicit stdc-predef.h, which
+# cubit-c++ keeps: that header predefines __STDC_ISO_10646__ (libedit
+# refuses to build without it), so it is included here as gcc would.
+set -euo pipefail
+repo=${CUBIT_REPO:?CUBIT_REPO names the CuBit checkout}
+export CUBIT_CC_DRIVER="$(cat "$repo/userspace/libc/build/cross-gcc")/bin/x86_64-unknown-linux-musl-gcc"
+source "$(dirname "${BASH_SOURCE[0]}")/prefix-maps.sh"
+exec "$repo/userspace/libc/cubit-cc" -include stdc-predef.h "${prefix_maps[@]}" "$@"
