@@ -27,6 +27,7 @@
 #pragma once
 
 #include <AK/Atomic.h>
+#include <AK/ByteBuffer.h>
 #include <AK/ConditionVariable.h>
 #include <AK/Function.h>
 #include <AK/HashTable.h>
@@ -62,8 +63,8 @@ public:
     };
     static ErrorOr<Paired> create_paired();
 
-    // Takes over an open channel end.
-    static ErrorOr<NonnullOwnPtr<TransportCuBit>> adopt_channel(cubit_channel*);
+    // Takes over an open channel end, with any partial frame bytes read by a previous owner.
+    static ErrorOr<NonnullOwnPtr<TransportCuBit>> adopt_channel(cubit_channel*, ByteBuffer unprocessed_bytes = {});
 
     // There are no sockets or descriptors between CuBit processes: these
     // fail (ENOTSUP), so that a Unix-only path fails where it starts.
@@ -108,11 +109,11 @@ public:
     };
     ShouldShutdown read_as_many_messages_as_possible_without_blocking(Function<void(Message&&)>&&);
 
-    // Moving a used end to another process is not provided yet (ENOTSUP).
+    // Stops the IO thread and hands this end (plus any unparsed bytes) back as a TransportHandle.
     ErrorOr<TransportHandle> release_for_transfer();
 
 private:
-    explicit TransportCuBit(cubit_channel*);
+    explicit TransportCuBit(cubit_channel*, ByteBuffer unprocessed_bytes = {});
     struct ReadHookRelay;
 
     intptr_t io_thread_loop();
