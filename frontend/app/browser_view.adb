@@ -83,11 +83,6 @@ package body Browser_View is
    type Title_Table is array (Cmd.Menu_Name) of Bar_Menus.Text;
    Menu_Titles : constant Title_Table := [for Item in Cmd.Menu_Name => new String'(Cmd.Menu_Title (Item))];
 
-   --  The shortcuts the status line always shows, most useful first.
-   type Command_List is array (Positive range <>) of Cmd.Command;
-   Status_Hints : constant Command_List :=
-     [Cmd.Open_Location, Cmd.New_Tab, Cmd.Close_Tab, Cmd.Go_Back, Cmd.Reload];
-
    type View_Record is record
       Tabs : Tab_Table;
       Count : Tab_Count := 0;
@@ -386,7 +381,7 @@ package body Browser_View is
             if Id /= BC.NO_TAB then BC.Zoom (Id, 0); end if;
          when Cmd.Show_Latency =>
             V.Show_Latency := not V.Show_Latency;
-            Add_Damage (V.Damage, V.Status_Box);
+            Add_Damage (V.Damage, V.Bounds);
          when Cmd.Quit =>
             V.Quit := True;
          when Cmd.Open_Link_In_New_Tab =>
@@ -676,7 +671,8 @@ package body Browser_View is
       Top : constant Natural := Bounds.y;
       Bottom : constant Natural := Bounds.y + Bounds.h;
       Content_Top : constant Natural := Top + MENU_BAR_HEIGHT + TAB_ROW_HEIGHT + TOOL_ROW_HEIGHT + BUSY_HEIGHT;
-      Content_Bottom : constant Natural := (if Bottom > STATUS_HEIGHT then Bottom - STATUS_HEIGHT else 0);
+      Content_Bottom : constant Natural :=
+        (if V.Show_Latency and then Bottom > STATUS_HEIGHT then Bottom - STATUS_HEIGHT else Bottom);
       Field_X : constant Natural := Bounds.x + M_S + NAV_BAR_WIDTH + M_S;
       Bar_Height : constant Natural := Bars.Height (V.Nav_Bar, V.Keymap, NAV_BAR_WIDTH, Keys.No_Modifiers);
       --  The toolbar's rule along the row's bottom.
@@ -1486,20 +1482,12 @@ package body Browser_View is
          end if;
       end;
 
-      --  The status line: what the pointer is over, or the page's state,
-      --  and the shortcuts that matter most.
-      if Overlaps (V.Status_Box, Clip) then
+      --  Optional latency strip when toggled via View -> Latency.
+      if not Is_Empty (V.Status_Box) and then Overlaps (V.Status_Box, Clip) then
          declare
             Hints : CuBit.UI.Status_Lines.Line;
          begin
             CuBit.UI.Status_Lines.Clear (Hints);
-            for Hinted of Status_Hints loop
-               declare
-                  Item : constant Cmd.Command := (if Hinted = Cmd.Reload and then T.Loading then Cmd.Stop else Hinted);
-               begin
-                  CuBit.UI.Status_Lines.Add_Hint (Hints, Cmd.Map.Hint (V.Keymap, Item), Cmd.Caption (Item));
-               end;
-            end loop;
             CuBit.UI.Status_Lines.Draw
               (C, V.Status_Box, Colors, Status_Text (V), Hints, (if V.Show_Latency then Latency_Text else ""));
          end;
