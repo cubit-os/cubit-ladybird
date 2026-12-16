@@ -12,17 +12,27 @@
 # replacement); an attachment may be a channel end or a ticket as well as
 # a descriptor; a TransportHandle is a channel end; a helper's startup
 # transport is its launch channel (compat/launch).
-header Libraries/LibIPC/Forward.h 245f46111b66a6337c67dda7d92757eda710612943af2fd6fc2733502306c523 LibIPC/Forward.h
-header Libraries/LibIPC/Transport.h ea69e0b773d49b5e807d6c0565e8886bf78b82895d6a0a23fc262bcc9c04f7dc LibIPC/Transport.h
-header Libraries/LibIPC/Attachment.h e12fb4655deaf4b7f1cf1ea890d5078dffc0cc6d3f4c8767cbd241a95d101a17 LibIPC/Attachment.h
+header Libraries/LibIPC/Forward.h 7d9b01b73aefb75c5d2db9f611c7be322ac5f98a3862a7d09bb6a0b8b4eba3ee LibIPC/Forward.h
+header Libraries/LibIPC/Transport.h 8496ba3158fbad5b83a51f09d0b7337838caf2b48f6b13035474426de1de32e5 LibIPC/Transport.h
+header Libraries/LibIPC/Attachment.h 06515ced3f2e19667c60d2fbd76c45a0fd884cc2a30d276ff224e8ad1f54b508 LibIPC/Attachment.h
 header Libraries/LibIPC/TransportHandle.h 7a84707797ff7528f2d055d81f14ab65a05db0fe896e538019fd4182bf7b48f8 LibIPC/TransportHandle.h
-source LibIPC Libraries/LibIPC/TransportSocket.cpp 44efca9866401338612d64fd4d78a216ebdc88375bffb26824cad084d1bdbdf5 compat/ipc/TransportCuBit.cpp
-source LibIPC Libraries/LibIPC/Attachment.cpp c1242db35c58f309a153ef8deb9bb34f32d61a321f273813811e5b467c1947e9 compat/ipc/Attachment.cpp
-source LibIPC Libraries/LibIPC/TransportHandle.cpp 88b7e803e87f9b9787cdd7684025123792b3e072dd2da1f9fe3e37772c0803e4 compat/ipc/TransportHandle.cpp
-source LibIPC Libraries/LibIPC/RawAttachment.cpp 1367450e6bde421292941858c13e15088b566d05b7b5b776a159a2698659d7d5 compat/ipc/RawAttachment.cpp
-source LibIPC Libraries/LibIPC/StartupTransport.cpp f16737ce24fdcfff1aaafe77129bb0ae8777ec1f72d342c803a3fc5a3d813dc8 compat/ipc/StartupTransport.cpp
+source LibIPC Libraries/LibIPC/Transport.cpp f45c283a8dfd93b0937837fa8bc9489114a03e0c742e9759dd80f9cfdf86a93c compat/ipc/TransportCuBit.cpp
+source LibIPC Libraries/LibIPC/Attachment.cpp 22f42001d993025087e6195106bd002a6387af0f9d890fa3837bfa9081a4621c compat/ipc/Attachment.cpp
+source LibIPC Libraries/LibIPC/TransportHandle.cpp 1d044203ef2bb07ba1ef7081f28fcbfae9a5ca49a47fa3132191bd9812266a7d compat/ipc/TransportHandle.cpp
+source LibIPC Libraries/LibIPC/RawAttachment.cpp 8cac8f0144b968f6631e7595925ef374ca447cd993d43110963ef60db8eecc65 compat/ipc/RawAttachment.cpp
+source LibIPC Libraries/LibIPC/StartupTransport.cpp 3c490f6de4dc542c8523dbe5faca578b59cf78792b9b067f38e6d568529148c2 compat/ipc/StartupTransport.cpp
 # Helpers are manifest launches with a launch channel (compat/launch), not
 # a socket pair, file actions and SOCKET_TAKEOVER.
-source LibWebView Libraries/LibWebView/Process.cpp b9b4d6662e8ff2c2440beb3f91ec3bc6af8e6fa1dbfcc3ff61fb2102190b7545 compat/webview/Process.cpp
+source LibWebView Libraries/LibWebView/Process.cpp 741bae50b77de0f01a465354d156953b70f22175656e0d6e49580dc9886f806a compat/webview/Process.cpp
+# CuBit libc does not deliver SIGCHLD; poll waitpid(-1, WNOHANG) while children run.
+source LibWebView Libraries/LibWebView/ProcessMonitor.cpp f1ff67d05d584f5fd73c81d60bb78d96d210d98a53aebb3c95dea5865f9a7cec compat/webview/ProcessMonitor.cpp
 # Core::Process::spawn is a manifest launch through procmgr (no fork or exec).
-source LibCore Libraries/LibCore/Process.cpp 31861f75b93e4b3d738ee77ccbcbe48797284502eff0b4fd1237d54eef77c64a compat/core/Process.cpp
+source LibCore Libraries/LibCore/Process.cpp f00a408c15a78f7f695bc51b5057a06e4b9d4fea10d4aa3f9392dbafb8f27055 compat/core/Process.cpp
+# Pure-Rust LibIPC transport over CuBit channels (<cubit/channels.h>), wire-compatible
+# with compat/ipc/TransportCuBit.cpp, with no epoll/eventfd poller.
+rust Libraries/LibIPC/Rust Libraries/LibIPC/Rust/src/transport_socket.rs 26a8a2ad96e77d5b27bd87226849697198cde3a488e03bb8debe39745bac9b2c compat/overlay/rust/libipc_rust/transport_socket.rs
+rust Libraries/LibIPC/Rust Libraries/LibIPC/Rust/src/poller.rs 53365a1899d3452af0920ce59d391e779ebded98e9ed42c3231dfa65e0d2a72b compat/overlay/rust/libipc_rust/poller.rs
+# Pure-Rust RequestServer on CuBit: launch channel takeover, HTTP DiskCache off until
+# FS-036 cross-process file locks, and poll(2)-compatible WatchedSocket via mio IoSourceState.
+rust Services/RequestServer/Rust Services/RequestServer/Rust/src/lib.rs a465bf3817ef022ec4a3501d5e4b1dcf2c7630fb00fb2744e783ae58817db7d7 compat/overlay/rust/requestserver_service/lib.rs
+rust Services/RequestServer/Rust Services/RequestServer/Rust/src/socket.rs 20ee96046bed5ebe4db77cd81be383b09ebf05e6fc14f42432bcc2f67efe4b76 compat/overlay/rust/requestserver_service/socket.rs

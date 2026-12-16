@@ -35,6 +35,7 @@ extern "C" int cubit_port_memory_of(int fd, void** base, size_t* size, u64* rece
 extern "C" void cubit_port_memory_keep(int fd);
 extern "C" int cubit_port_memory_adopt(void* base, size_t size, u64 grant, int read_only);
 extern "C" int cubit_port_memory_snapshot(int fd);
+extern "C" int cubit_port_memory_clone(int fd);
 
 namespace IPC {
 
@@ -267,7 +268,12 @@ ErrorOr<NonnullOwnPtr<TransportCuBit>> TransportCuBit::from_socket(NonnullOwnPtr
     return Error::from_errno(ENOTSUP);
 }
 
-ErrorOr<NonnullOwnPtr<TransportCuBit>> TransportCuBit::adopt_fd(int)
+ErrorOr<NonnullOwnPtr<TransportCuBit>> TransportCuBit::adopt_socket(Core::SocketHandle, ByteBuffer, Vector<Attachment>)
+{
+    return Error::from_errno(ENOTSUP);
+}
+
+ErrorOr<NonnullOwnPtr<TransportCuBit>> TransportCuBit::adopt_fd(int, ByteBuffer, Vector<Attachment>)
 {
     return Error::from_errno(ENOTSUP);
 }
@@ -584,7 +590,9 @@ bool TransportCuBit::read_and_parse(Vector<NonnullOwnPtr<Message>>& batch)
             ended = true;
             break;
         }
-        message->bytes = ReceivedMessageBytes::from_vector(move(payload_bytes));
+        auto* owned = new Vector<u8>(move(payload_bytes));
+        message->bytes = ReceivedMessageBytes::adopt_foreign_storage(
+            owned->span(), owned, [](void* owner) { delete static_cast<Vector<u8>*>(owner); });
         batch.append(move(message));
         index += frame_size.value();
     }
@@ -730,7 +738,21 @@ ErrorOr<void> TransportCuBit::post_message(MessageDataType bytes, Vector<Attachm
                 // child of that grant, read-only, which the kernel lets no
                 // one pass on again. Released once the peer reports it
                 // mapped (LoanMapped), or when this transport closes.
-                if (int status = cubit_channel_derive(m_end, received, pages, CUBIT_CHANNEL_SHARE_READ_ONLY, &grant); status != 0) {
+                // If the kernel refuses derivation (e.g. a second-hop terminal
+                // child grant), fall back to cloning the readable bytes into a
+                // fresh forwardable read-only grant so multi-hop IPC succeeds.
+                int status = cubit_channel_derive(m_end, received, pages, CUBIT_CHANNEL_SHARE_READ_ONLY, &grant);
+                if (status == CUBIT_CHANNEL_REFUSED) {
+                    int cloned = cubit_port_memory_clone(attachment.fd());
+                    if (cloned >= 0) {
+                        attachment = Attachment::from_fd(cloned);
+                        (void)cubit_port_memory_of(attachment.fd(), &base, &size, &received);
+                        status = cubit_channel_share_forwardable(m_end, base, pages, CUBIT_CHANNEL_SHARE_READ_ONLY, &grant);
+                        if (status == 0)
+                            cubit_port_memory_keep(attachment.fd());
+                    }
+                }
+                if (status != 0) {
                     dbgln("TransportCuBit: shared memory received from another process could not be passed on ({})", status);
                     return channel_error(status);
                 }

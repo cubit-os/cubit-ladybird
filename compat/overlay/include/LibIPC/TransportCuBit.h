@@ -40,6 +40,7 @@
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibCore/Forward.h>
+#include <LibCore/Handle.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/Forward.h>
 #include <LibIPC/ReceivedMessageBytes.h>
@@ -69,7 +70,8 @@ public:
     // There are no sockets or descriptors between CuBit processes: these
     // fail (ENOTSUP), so that a Unix-only path fails where it starts.
     static ErrorOr<NonnullOwnPtr<TransportCuBit>> from_socket(NonnullOwnPtr<Core::LocalSocket>);
-    static ErrorOr<NonnullOwnPtr<TransportCuBit>> adopt_fd(int);
+    static ErrorOr<NonnullOwnPtr<TransportCuBit>> adopt_socket(Core::SocketHandle, ByteBuffer unprocessed_bytes = {}, Vector<Attachment> unprocessed_attachments = {});
+    static ErrorOr<NonnullOwnPtr<TransportCuBit>> adopt_fd(int, ByteBuffer unprocessed_bytes = {}, Vector<Attachment> unprocessed_attachments = {});
     // A closed transport (upstream's Unix spawn path constructs one from a
     // socket; on CuBit that path is never taken: compat/launch).
     explicit TransportCuBit(NonnullOwnPtr<Core::LocalSocket>);

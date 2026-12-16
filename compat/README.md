@@ -12,16 +12,16 @@ here. It is linked into Ladybird's programs only, never into CuBit's libc.
 | `mimalloc-cualloc/` | mimalloc's interface over the libc allocator (CuAlloc) |
 | `linux-musl/main-thread-stack.cpp` | The hosted twin only: `pthread_getattr_np` for the main thread |
 | `cubit-overlay.cmake`, `overlay/` | Port files swapped in at configure time, each guarded by its upstream file's SHA-256 (`overlay/replacements.txt`) |
-| `launch/LadybirdLaunch.h`, `.cpp` | Starting a Ladybird program and getting its channel (below) |
+| `launch/LadybirdLaunch.h`, `.cpp`, `LadybirdParameters.cpp` | Starting a Ladybird program, getting its launch channel, and reading its typed parameters (in LibCore) |
 | `launch/CoreLaunch.h`, `.cpp` | `Core::Process::spawn` as a manifest launch (compiled into LibCore) |
-| `ipc/` | LibIPC on CuBit: `TransportCuBit.cpp` (for `TransportSocket.cpp`), `Attachment.cpp`, `TransportHandle.cpp`, `StartupTransport.cpp` |
+| `ipc/` | LibIPC on CuBit: `TransportCuBit.cpp` (for `Transport.cpp`), `Attachment.cpp`, `TransportHandle.cpp`, `StartupTransport.cpp` |
 | `overlay/include/LibIPC/` | `Forward.h`, `Transport.h`, `Attachment.h`, `TransportHandle.h` (replacements), `TransportCuBit.h` (new) |
+| `overlay/rust/`, `overlay/stage-rust-workspace.py` | Hash-guarded Rust crate overlays: pure-Rust CuBit channel transport in `libipc_rust` (`transport_socket.rs`, stub `poller.rs`), and CuBit `requestserver_service` (`lib.rs` launch-channel takeover + HTTP DiskCache off until FS-036, `socket.rs` `poll(2)`-compatible `WatchedSocket` via `mio` `IoSourceState`) |
 | `core/Process.cpp`, `webview/Process.cpp` | LibCore's and LibWebView's spawning without fork, sockets or SOCKET_TAKEOVER |
 | `cubit/self-executable.cpp` | `readlink("/proc/self/exe")`: install_root/bin/<manifest name>, so resources are install_root/share/Lagom |
 | `ipc/PipeBridge.cpp` | A pipe's read end across processes, pumped through a channel |
 | `sandbox/SandboxCuBit.cpp` | The helpers' CuBit sandbox, swapped for upstream's `SandboxLinux.cpp` / `RendererSandboxLinux.cpp` (cmake/CMakeLists.txt `cubit_source_swaps`, hash-guarded): a fail-closed check of what the helper holds (`<cubit/confinement.h>`) against its kind's table (below) |
 | `webview/SystemProbeCuBit.cpp` | `SystemProbeClient::launch` (link-time wrap in LibWebView): in a build without Vulkan nothing reads the probe's report, so SystemProbe is not staged and the wrap reports empty facts |
-| `requestserver/DiskCacheOff.cpp` | `HTTP::DiskCache::create` (link-time wrap in RequestServer): no disk cache until cross-process file locks (FS-036), said in one line |
 | `CMakeLists.txt`, `tests/` | `TestConnection` (upstream's, unmodified), `ladybird-ipc-peer` (two processes) and `ladybird-sandbox-check` (the sandbox refuses extra grants) |
 
 ## Launching a program and getting its transport

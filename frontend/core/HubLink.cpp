@@ -130,7 +130,7 @@ void HubLink::view_visited_page_title_change(u64, URL::URL url, String title)
     m_core.stores().visited_title(url, title);
 }
 
-void HubLink::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitmap> favicon)
+void HubLink::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitmap> favicon, Optional<URL::URL> icon_url, Vector<URL::URL> redirect_sources)
 {
     if (!favicon.has_value() || !favicon->is_valid())
         return;
@@ -140,7 +140,7 @@ void HubLink::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitmap> fa
     auto png = Gfx::PNGWriter::encode(*favicon->bitmap());
     if (!url.has_value() || png.is_error())
         return;
-    m_core.stores().favicon(*url, png.release_value());
+    m_core.stores().favicon(*url, png.release_value(), icon_url, redirect_sources.span());
 }
 
 void HubLink::web_ui_opened(u64 web_ui_id, String host, WebView::IsPrivate)

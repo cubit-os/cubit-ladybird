@@ -29,8 +29,7 @@ Optional<ByteString> default_start_url() { return {}; }
 
 ErrorOr<NonnullOwnPtr<IPC::Transport>> launch_hub(ByteString const& hub_path, Vector<ByteString> const& arguments)
 {
-    int socket_fds[2] {};
-    TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0, socket_fds));
+    auto socket_fds = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
 
     // The Hub ends with the UI's process, which it watches by its pid.
     // (On CuBit it ends with its launch channel: HubLaunchCuBit.cpp.)
@@ -41,21 +40,13 @@ ErrorOr<NonnullOwnPtr<IPC::Transport>> launch_hub(ByteString const& hub_path, Ve
         .executable = hub_path,
         .arguments = hub_arguments,
     };
-    spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = socket_fds[1], .fd = socket_fds[1] });
-    TRY(Core::Environment::set("SOCKET_TAKEOVER"sv, ByteString::formatted("ipc:{}", socket_fds[1]), Core::Environment::Overwrite::Yes));
-    auto process = Core::Process::spawn(spawn_options);
-    TRY(Core::Environment::unset("SOCKET_TAKEOVER"sv));
-    TRY(Core::System::close(socket_fds[1]));
-    if (process.is_error()) {
-        TRY(Core::System::close(socket_fds[0]));
-        return process.release_error();
-    }
+    spawn_options.inherited_handles.append({ "ipc"sv, socket_fds[1] });
+    auto process = TRY(Core::Process::spawn(spawn_options));
     // The Hub ends with its connection; nothing here waits for it.
-    (void)process.release_value();
+    (void)process;
 
-    auto socket = TRY(Core::LocalSocket::adopt_fd(socket_fds[0]));
-    TRY(socket->set_blocking(true));
-    return make<IPC::Transport>(move(socket));
+    auto socket = TRY(Core::LocalSocket::adopt(move(socket_fds[0])));
+    return IPC::Transport::from_socket(move(socket));
 }
 
 }

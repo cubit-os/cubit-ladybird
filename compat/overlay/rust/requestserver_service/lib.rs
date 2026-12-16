@@ -1,0 +1,295 @@
+/*
+ * CuBit Ladybird port
+ * Copyright (C) 2026 Jon Andrew
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Replaces Services/RequestServer/Rust/src/lib.rs on CuBit
+ * (compat/overlay/replacements.txt):
+ * - take_over_transport takes CuBit's launch channel (<cubit/channels.h>
+ *   cubit_channel_launcher) via libipc_rust::transport::Transport::take_launch_channel()
+ *   instead of INHERITED_HANDLES=ipc:socket:<fd>.
+ * - HTTP::DiskCache is kept disabled on CuBit until FS-036 cross-process
+ *   file locks land (preserving the safety invariant of compat/requestserver/DiskCacheOff.cpp).
+ */
+
+//! The RequestServer service: the process that makes the network requests of the browser.
+
+#[cfg(any(feature = "allocator", test))]
+extern crate ladybird_allocator;
+
+#[path = "../../../../Libraries/RustDemangle.rs"]
+mod rust_demangle;
+
+#[path = "../../../../Libraries/RustPanic.rs"]
+mod rust_panic;
+
+pub mod ipc_types;
+
+mod aia;
+mod alternative_services;
+mod byte_queue;
+mod certificate_exceptions;
+mod client;
+mod curl;
+mod curl_sys;
+mod debug;
+mod dns;
+mod network_usage;
+mod openssl;
+mod openssl_sys;
+mod pipe;
+mod request;
+mod resource_substitution;
+mod server;
+mod socket;
+mod stats_log;
+#[cfg(target_os = "macos")]
+mod system_trust_macos;
+#[cfg(windows)]
+mod system_trust_windows;
+mod tls;
+
+mod websocket;
+mod wire_log;
+
+#[cfg(all(test, unix))]
+mod tests;
+
+mod entry {
+    use core::ffi::c_void;
+    use libipc_rust::transport::Transport;
+    use std::ffi::CString;
+    use std::path::PathBuf;
+
+    use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
+    use crate::resource_substitution::ResourceSubstitutionMap;
+    use crate::server::{self, Options};
+    use crate::stats_log::{SampleAllocators, StatsLog};
+    use crate::tls;
+
+    /// Takes over this helper's CuBit launch channel (<cubit/channels.h> cubit_channel_launcher).
+    fn take_over_transport(_: &str) -> Result<Transport, String> {
+        Transport::take_launch_channel().map_err(|error| format!("could not take CuBit launch channel: {error}"))
+    }
+
+    /// Bytes that one side of the C++ boundary lends to the other for the duration of a call.
+    #[repr(C)]
+    pub struct FfiBytes {
+        data: *const u8,
+        length: usize,
+    }
+
+    impl FfiBytes {
+        fn lend(bytes: &[u8]) -> Self {
+            Self {
+                data: bytes.as_ptr(),
+                length: bytes.len(),
+            }
+        }
+
+        /// # Safety
+        /// The bytes must be readable, or the length zero.
+        unsafe fn as_slice(&self) -> &[u8] {
+            // SAFETY: The caller promises that the bytes are readable.
+            unsafe { ak::slice_from_raw_parts(self.data, self.length) }
+        }
+
+        /// # Safety
+        /// The bytes must be readable, or the length zero.
+        unsafe fn to_string(&self) -> String {
+            // SAFETY: The caller promises that the bytes are readable.
+            String::from_utf8_lossy(unsafe { self.as_slice() }).into_owned()
+        }
+
+        /// Interprets the bytes as a path, which need not be UTF-8 on Unix.
+        ///
+        /// # Safety
+        /// The bytes must be readable, or the length zero.
+        unsafe fn to_path(&self) -> PathBuf {
+            // SAFETY: The caller promises that the bytes are readable.
+            let bytes = unsafe { self.as_slice() };
+            #[cfg(unix)]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+            }
+            #[cfg(not(unix))]
+            {
+                PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+            }
+        }
+    }
+
+    /// Guesses the MIME type of a file from its name, returning bytes that live as long as the process.
+    type GuessMimeType = unsafe extern "C" fn(path: FfiBytes) -> FfiBytes;
+
+    type ApplySandbox = unsafe extern "C" fn(
+        context: *mut c_void,
+        substituted_files: *const FfiBytes,
+        substituted_file_count: usize,
+        disk_cache_directory: *const FfiBytes,
+    ) -> bool;
+
+    /// What the service is started with. The C++ entry point declares the same structure.
+    #[repr(C)]
+    pub struct FfiOptions {
+        certificate_path: FfiBytes,
+        mach_server_name: FfiBytes,
+        http_disk_cache_mode: FfiBytes,
+        resource_map_path: FfiBytes,
+        cache_path: FfiBytes,
+        stats_log_directory: FfiBytes,
+        is_test_mode: bool,
+        curl_wakes_all_pending_transfers: bool,
+        guess_mime_type: Option<GuessMimeType>,
+        sample_allocators: Option<SampleAllocators>,
+        apply_sandbox: Option<ApplySandbox>,
+        sandbox_context: *mut c_void,
+    }
+
+    /// Confines the process to the files that the service needs.
+    fn apply_sandbox(
+        options: &FfiOptions,
+        substituted_files: &[String],
+        disk_cache_directory: Option<&[u8]>,
+    ) -> Result<(), String> {
+        let Some(apply_sandbox) = options.apply_sandbox else {
+            return Ok(());
+        };
+        let substituted_files: Vec<FfiBytes> = substituted_files
+            .iter()
+            .map(|file| FfiBytes::lend(file.as_bytes()))
+            .collect();
+        let disk_cache_directory = disk_cache_directory.map(FfiBytes::lend);
+        // SAFETY: The entry point gave a function to call with its context, and reads what it is lent during the call.
+        let is_confined = unsafe {
+            apply_sandbox(
+                options.sandbox_context,
+                substituted_files.as_ptr(),
+                substituted_files.len(),
+                disk_cache_directory
+                    .as_ref()
+                    .map_or(std::ptr::null(), std::ptr::from_ref),
+            )
+        };
+        if is_confined {
+            Ok(())
+        } else {
+            Err("could not apply the sandbox".to_owned())
+        }
+    }
+
+    /// # Safety
+    /// Everything that `ffi_options` lends must be readable.
+    unsafe fn run(ffi_options: &FfiOptions) -> Result<(), String> {
+        // NB: libcurl takes the path as raw bytes, so it is not converted to a string.
+        // SAFETY: The caller promises that the bytes are readable.
+        let certificate_path = unsafe { ffi_options.certificate_path.as_slice() }.to_vec();
+        // SAFETY: The caller promises that the bytes are readable.
+        let resource_map_path = unsafe { ffi_options.resource_map_path.to_path() };
+        let resource_substitutions = (!resource_map_path.as_os_str().is_empty())
+            .then(|| ResourceSubstitutionMap::load_from_file(&resource_map_path))
+            .and_then(|map| {
+                map.inspect_err(|error| {
+                    ak::warnln!(
+                        "Unable to load resource substitution map from '{}': {error}",
+                        resource_map_path.display()
+                    );
+                })
+                .ok()
+            });
+        let substituted_files = resource_substitutions
+            .as_ref()
+            .map(ResourceSubstitutionMap::file_paths)
+            .unwrap_or_default();
+
+        // SAFETY: The caller promises that the bytes are readable.
+        let (http_disk_cache_mode, cache_path) = unsafe {
+            (
+                ffi_options.http_disk_cache_mode.to_string(),
+                ffi_options.cache_path.to_path(),
+            )
+        };
+        match http_disk_cache_mode.as_str() {
+            "" | "disabled" => {}
+            "enabled" | "testing" => {
+                // CuBit: keep HTTP DiskCache disabled until FS-036 cross-process file locks land
+                // so concurrent RequestServer instances cannot corrupt the shared SQLite index.
+                ak::dbgln!("RequestServer(CuBit): HTTP disk cache disabled until FS-036 file locks");
+            }
+            _ => return Err("Unrecognized disk cache mode".to_owned()),
+        }
+        let disk_cache = None;
+        let disk_cache_directory: Option<Vec<u8>> = None;
+
+        // Alternative services are no longer persisted, so remove the file that older versions left behind.
+        if !cache_path.as_os_str().is_empty() {
+            let _ = std::fs::remove_file(cache_path.join("alt-svc-cache.txt"));
+        }
+
+        // SAFETY: The caller promises that the bytes are readable.
+        let stats_log_directory = unsafe { ffi_options.stats_log_directory.to_string() };
+        let stats_log = StatsLog::create(&stats_log_directory, "ladybird-net", ffi_options.sample_allocators)?;
+
+        let guess_mime_type = ffi_options.guess_mime_type;
+        let options = Options {
+            stats_log,
+            disk_cache,
+            certificate_path: (!certificate_path.is_empty())
+                .then(|| CString::new(certificate_path).ok())
+                .flatten(),
+            is_test_mode: ffi_options.is_test_mode,
+            resource_substitutions,
+            curl_wakes_all_pending_transfers: ffi_options.curl_wakes_all_pending_transfers,
+            wait_for_cache_timeout: crate::request::WAIT_FOR_CACHE_TIMEOUT,
+            maximum_wait_for_cache: crate::request::MAXIMUM_WAIT_FOR_CACHE,
+            revalidation_stall_timeout: crate::request::REVALIDATION_STALL_TIMEOUT,
+            guess_mime_type: Box::new(move |path| {
+                let Some(guess_mime_type) = guess_mime_type else {
+                    return "application/octet-stream".to_owned();
+                };
+                // SAFETY: The entry point gave a function that reads the path during the call, and returns bytes that
+                //         stay readable.
+                unsafe { guess_mime_type(FfiBytes::lend(path.as_bytes())).to_string() }
+            }),
+        };
+
+        // SAFETY: No other thread is running yet, which is when libcurl may be initialized.
+        if unsafe { curl_global_init(CURL_GLOBAL_DEFAULT) } != CURLE_OK {
+            return Err("could not initialize libcurl".to_owned());
+        }
+
+        tls::initialize(options.certificate_path.is_some());
+
+        // NB: The sandbox goes in before the runtime starts its threads.
+        apply_sandbox(ffi_options, &substituted_files, disk_cache_directory.as_deref())?;
+
+        // SAFETY: The caller promises that the bytes are readable.
+        let mach_server_name = unsafe { ffi_options.mach_server_name.to_string() };
+        let transport = take_over_transport(&mach_server_name)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("could not start the runtime: {error}"))?;
+        tokio::task::LocalSet::new().block_on(&runtime, server::run(transport, options));
+        Ok(())
+    }
+
+    /// Runs the service until the UI process and every client have gone away, returning the process exit code.
+    ///
+    /// # Safety
+    /// `options` must point to options whose bytes are readable.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn request_server_run(options: *const FfiOptions) -> i32 {
+        // SAFETY: The caller promises that the options and what they lend are readable.
+        match unsafe { run(&*options) } {
+            Ok(()) => 0,
+            Err(error) => {
+                ak::warnln!("RequestServer: {error}");
+                1
+            }
+        }
+    }
+}

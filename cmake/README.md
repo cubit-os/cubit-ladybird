@@ -59,17 +59,10 @@ in the CuBit checkout, the configure warns and the page is null.
 
 ## The hosted twin's seccomp filter (linux-musl builds only)
 
-Upstream's seccomp filter is written against glibc. musl makes two calls it
-traps:
-- `isatty()` asks `ioctl(fd, TIOCGWINSZ)`, where glibc asks `TCGETS`;
-- `pwrite()` tries `pwritev2` first, and takes `pwrite64` only on ENOSYS.
-
-`cmake/twin-seccomp.cmake` makes two counted edits of upstream's
-`Libraries/LibSandbox/Seccomp.cpp`. One allows TIOCGWINSZ beside TCGETS; the
-other answers pwritev2 with ENOSYS. The file's SHA-256 is pinned. Each edit
-inserts before an anchor that must occur exactly once. The edited copy is
-generated in the build tree and LibSandbox compiles it in the twin only. On an
-upstream bump, check whether musl still needs each edit, then update the hash.
+Upstream Ladybird 2026.50+ handles musl's `ioctl(fd, TIOCGWINSZ)` (`isatty()`)
+and `pwritev2` -> `ENOSYS` (`pwrite()` fallback to `pwrite64`) directly inside
+`Libraries/LibSandbox/Seccomp.cpp`, so the hosted twin no longer needs a
+seccomp source overlay.
 
 `scripts/build-browser.sh cubit|linux-musl` configures and builds it (the
 dependencies come from `scripts/build-deps.sh`). Don't configure it by hand.

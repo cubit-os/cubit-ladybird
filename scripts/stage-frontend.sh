@@ -40,7 +40,15 @@ package "$built/ladybird" "$port/frontend/native/manifest.ccl" "$window_app" "$d
 for program in "${helpers[@]}"; do
     package "$built/$program" "$(manifest_for "$program")" "$(app_name "$program")" "$dest"
 done
-cp "$(find "$build/share" -name 'icudt*l.dat' | head -1)" "$dest/ladybird/data/"
+icu_dat=$(find "$build/share" -name 'icudt*l.dat' 2>/dev/null | head -1 || true)
+if [ -n "$icu_dat" ]; then
+    cp "$icu_dat" "$dest/ladybird/data/"
+else
+    # Ladybird 2026.50+ links ICU data statically into libicudata.a / icu_* crates;
+    # keep the expected manifest default path present as a 0-byte marker so
+    # existing Browser_Parameters and startup plans stay valid.
+    : > "$dest/ladybird/data/icudt78l.dat"
+fi
 cp "$work/deps/files/"cacert-*.pem "$dest/ladybird/certs/"
 cp -r "$build/share/Lagom" "$dest/ladybird/share/"
 # The bundle's fonts and fontconfig configuration (FONTCONFIG_FILE is

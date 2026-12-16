@@ -1455,6 +1455,7 @@ package body Browser_View is
             when BC.Cursor_Resize_Horizontal => Pointer_Resize_Horizontal,
             when BC.Cursor_Resize_Vertical => Pointer_Resize_Vertical,
             when BC.Cursor_Resize_Diagonal => Pointer_Resize_Diagonal,
+            when BC.Cursor_Link => Pointer_Hand,
             when others => Pointer_Default));
       declare
          Repair : constant Rect := Intersect (Clip, V.Content);

@@ -86,6 +86,13 @@ void Process::save_crash_report(Optional<int> exit_status)
     m_crash_report = nullptr;
 }
 
+ErrorOr<void> Process::terminate(Core::Process::TerminationMode mode) const
+{
+    if (!m_process.has_value())
+        return Error::from_errno(ESRCH);
+    return m_process->terminate(mode);
+}
+
 Process::~Process()
 {
     // NB: A helper that never made it into the ProcessManager would run on untracked, so it is ended instead.
@@ -244,16 +251,11 @@ ErrorOr<Core::Process> Process::spawn_without_transport(ProcessType type, Core::
     return process;
 }
 
-ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(ProcessType type, Core::ProcessSpawnOptions const& options, bool capture_output)
+ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(ProcessType type, Core::ProcessSpawnOptions const& options, bool)
 {
     // CuBit: a helper's outlets are its manifest's; there are no pipes to
     // capture its output through.
-    capture_output = false;
-
-    // Set up pipes for stdout/stderr capture if requested
     ProcessOutputCapture output_capture;
-    Array<int, 2> stdout_pipe {};
-    Array<int, 2> stderr_pipe {};
 
     auto spawn_options = options;
     apply_helper_spawn_options(type, spawn_options);
@@ -262,16 +264,6 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
         arguments_with_stats = Vector<ByteString> { options.arguments };
         arguments_with_stats.append(ByteString::formatted("--stats-log-dir={}", stats_log->directory()));
         spawn_options.arguments = arguments_with_stats;
-    }
-
-    if (capture_output) {
-        stdout_pipe = TRY(Core::System::pipe2(O_CLOEXEC));
-        stderr_pipe = TRY(Core::System::pipe2(O_CLOEXEC));
-
-        // The write ends stay close-on-exec, so no other process that is spawned meanwhile inherits them. The child
-        // gets its copies from these file actions.
-        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = stdout_pipe[1], .fd = STDOUT_FILENO });
-        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = stderr_pipe[1], .fd = STDERR_FILENO });
     }
 
     // NB: A helper that we fail to connect to is ended rather than left running untracked.
@@ -323,8 +315,32 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     guard_broker_channel_0.disarm();
     Application::handle_broker_server().add_child(process->pid(), broker_channel[0]);
 #else
-    // The helper's manifest name: the program ladybird-<process>.app.
-    auto program = ByteString::formatted("ladybird-{}.app", ByteString { process_name_from_type(type) }.to_lowercase());
+    // The helper's CuBit manifest name (upstream 2026.49+ renamed
+    // process_name_from_type to ladybird-net / ladybird-render / etc., while
+    // CuBit's staged manifests keep ladybird-<process>.app).
+    auto manifest_name_for = [](ProcessType process_type) -> ByteString {
+        switch (process_type) {
+        case ProcessType::Hub:
+            return "ladybird-hub.app"sv;
+        case ProcessType::WebContent:
+            return "ladybird-webcontent.app"sv;
+        case ProcessType::RequestServer:
+            return "ladybird-requestserver.app"sv;
+        case ProcessType::ImageDecoder:
+            return "ladybird-imagedecoder.app"sv;
+        case ProcessType::Compositor:
+            return "ladybird-compositor.app"sv;
+        case ProcessType::MediaServer:
+            return "ladybird-mediaserver.app"sv;
+        case ProcessType::AudioServer:
+            return "ladybird-audioserver.app"sv;
+        case ProcessType::VideoDecoderServer:
+            return "ladybird-videodecoderserver.app"sv;
+        default:
+            return ByteString::formatted("ladybird-{}.app", ByteString { process_name_from_type(process_type) }.to_lowercase());
+        }
+    };
+    auto program = manifest_name_for(type);
     auto parameters = TRY(CuBitPort::own_parameters());
     // Least-privilege per-helper filesystem delegation (manifests hold no
     // places of their own):
@@ -400,16 +416,6 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     auto transport = TRY(IPC::Transport::adopt_channel(pending.channel));
 #endif
 
-    if (capture_output) {
-        // Close write ends in parent
-        MUST(Core::System::close(stdout_pipe[1]));
-        MUST(Core::System::close(stderr_pipe[1]));
-
-        // Wrap read ends in File objects
-        output_capture.stdout_file = TRY(Core::File::adopt_fd(stdout_pipe[0], Core::File::OpenMode::Read));
-        output_capture.stderr_file = TRY(Core::File::adopt_fd(stderr_pipe[0], Core::File::OpenMode::Read));
-    }
-
     terminate_process_on_failure.disarm();
     return ProcessAndIPCTransport { process.release_value(), move(transport), move(output_capture) };
 }
@@ -471,7 +477,7 @@ ErrorOr<Optional<pid_t>> Process::get_process_pid(StringView process_name, Strin
 }
 
 // This is heavily based on how SystemServer's Service creates its socket.
-ErrorOr<int> Process::create_ipc_socket(ByteString const& socket_path)
+ErrorOr<Core::SocketHandle> Process::create_ipc_socket(ByteString const& socket_path)
 {
     auto socket_address_un = Core::SocketAddress::local(socket_path).to_sockaddr_un();
     if (!socket_address_un.has_value())
@@ -481,30 +487,29 @@ ErrorOr<int> Process::create_ipc_socket(ByteString const& socket_path)
         TRY(FileSystem::remove(socket_path, FileSystem::RecursionMode::Disallowed));
 
 #if defined(AK_OS_WINDOWS)
-    auto socket_fd = TRY(Core::System::socket(AF_LOCAL, SOCK_STREAM, 0));
-    TRY(Core::System::set_socket_blocking(socket_fd, false));
-    if (SetHandleInformation(to_handle(socket_fd), HANDLE_FLAG_INHERIT, 0) == 0)
-        return Error::from_windows_error();
+    auto socket = TRY(Core::System::socket(AF_LOCAL, SOCK_STREAM, 0));
+    TRY(Core::System::set_socket_blocking(socket.native(), false));
+    TRY(Core::System::set_close_on_exec(socket, true));
 #else
 #    ifdef SOCK_NONBLOCK
-    auto socket_fd = TRY(Core::System::socket(AF_LOCAL, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
+    auto socket = TRY(Core::System::socket(AF_LOCAL, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
 #    else
-    auto socket_fd = TRY(Core::System::socket(AF_LOCAL, SOCK_STREAM, 0));
+    auto socket = TRY(Core::System::socket(AF_LOCAL, SOCK_STREAM, 0));
 
     int option = 1;
-    TRY(Core::System::ioctl(socket_fd, FIONBIO, &option));
-    TRY(Core::System::fcntl(socket_fd, F_SETFD, FD_CLOEXEC));
+    TRY(Core::System::ioctl(socket.fd(), FIONBIO, &option));
+    TRY(Core::System::fcntl(socket.fd(), F_SETFD, FD_CLOEXEC));
 #    endif
 
 #    if !defined(AK_OS_BSD_GENERIC) && !defined(AK_OS_GNU_HURD)
-    TRY(Core::System::fchmod(socket_fd, 0600));
+    TRY(Core::System::fchmod(socket.fd(), 0600));
 #    endif
 #endif
 
-    TRY(Core::System::bind(socket_fd, reinterpret_cast<sockaddr*>(&*socket_address_un), sizeof(*socket_address_un)));
-    TRY(Core::System::listen(socket_fd, 16));
+    TRY(Core::System::bind(socket.native(), reinterpret_cast<sockaddr*>(&*socket_address_un), sizeof(*socket_address_un)));
+    TRY(Core::System::listen(socket.native(), 16));
 
-    return socket_fd;
+    return socket;
 }
 
 ErrorOr<Process::ProcessPaths> Process::paths_for_process(StringView process_name, StringView runtime_directory)

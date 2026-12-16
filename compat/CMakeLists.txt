@@ -50,9 +50,14 @@ set(cubit_system_probe_launch
 target_sources(LibWebView PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/webview/SystemProbeCuBit.cpp")
 target_link_options(LibWebView INTERFACE "LINKER:--wrap=${cubit_system_probe_launch}")
 
-# RequestServer's HTTP disk cache, off until cross-process file locks
-# (FS-036): compat/requestserver/DiskCacheOff.cpp wraps HTTP::DiskCache::create
-# in RequestServer only.
-set(cubit_disk_cache_create "_ZN4HTTP9DiskCache6createENS0_4ModeERKN2AK11LexicalPathE")
-target_sources(RequestServer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/requestserver/DiskCacheOff.cpp")
-target_link_options(RequestServer PRIVATE "LINKER:--wrap=${cubit_disk_cache_create}")
+# RequestServer's HTTP disk cache is disabled directly inside our CuBit Rust
+# overlay (compat/overlay/rust/requestserver_service/lib.rs) until FS-036
+# cross-process file locks land.
+
+# Core::File::open_regular_file_or_directory walks from "/" using O_PATH +
+# openat(), which CuBit's least-privilege filesystem scopes rightly refuse
+# (helpers hold @system/ladybird-profile, not "/"). Wrap it on LibCore's
+# interface so direct canonical-path open + fstat check runs on CuBit.
+set(cubit_open_regular_file_or_dir "_ZN4Core4File30open_regular_file_or_directoryEN2AK10StringViewE")
+target_sources(LibCore PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/OpenRegularFileCuBit.cpp")
+target_link_options(LibCore INTERFACE "LINKER:--wrap=${cubit_open_regular_file_or_dir}")

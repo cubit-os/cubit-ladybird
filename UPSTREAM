@@ -3,10 +3,10 @@
 # Ladybird is copied into this repository; CuBit's build files live here,
 # outside its tree, and Ladybird is built unmodified.
 # name commit url
-# Release branch release/2026.47 at tag 2026.47.8.
-ladybird 0be55a57cc07ed258362c631a13a10bb4f6d707a https://github.com/LadybirdBrowser/ladybird.git
+# Release branch release/2026.50 at tag 2026.50.2.
+ladybird d43b0f6e43e4be440db2fd6a34e4b9d38c64eaf4 https://github.com/LadybirdBrowser/ladybird.git
 # Ladybird's vcpkg.json builtin-baseline (checkout.sh checks they agree).
-vcpkg 8f363bdc11359ede4bc51e5eb32a2617538049c8 https://github.com/microsoft/vcpkg.git
+vcpkg 944dee83774536dd280cf459f41989584b9ef86a https://github.com/microsoft/vcpkg.git
 # The ECMAScript conformance suite (tc39/test262 main, 2026-11-24), and
 # Ladybird's driver for it (LadybirdBrowser/libjs-test262, the Linux
 # reference runs: scripts/test262-reference.sh).
