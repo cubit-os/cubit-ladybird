@@ -79,9 +79,9 @@ fi
 # and Vulkan (Skia draws on the CPU first). curl goes without HTTP/3
 # (QUIC needs UDP sockets, which CuBit's libc does not offer programs).
 ports=(angle brotli curl dbus fast-float ffmpeg fontconfig harfbuzz icu libavif
-    libjpeg-turbo libpng libpsl libedit libwebp libxml2 llvm-libc pdfjs sdl3
-    simdjson simdutf skia sqlite3 tiff woff2 wuffs zlib zmij)
-dropped=(curl:http3 skia:vulkan ffmpeg:vulkan)
+    libjpeg-turbo libpsl libedit libwebp libyuv llvm-libc pdfjs sdl3
+    simdjson simdutf skia sqlite3 tiff wuffs zlib zmij)
+dropped=(curl:http3 skia:vulkan ffmpeg:vulkan ffmpeg:vaapi)
 triplet=x64-linux-musl
 
 if [ "$mode" != --offline ]; then
@@ -95,8 +95,9 @@ fi
 
 variant=linux-musl
 source "$here/build-environment.sh"
-# Assemblers for the SIMD code of dav1d, libjpeg-turbo and FFmpeg.
-for tool in $(nix build --inputs-from "$(realpath "$repo")" --no-link --print-out-paths nixpkgs#nasm); do
+# Assemblers for the SIMD code of dav1d, libjpeg-turbo and FFmpeg, plus GNU m4
+# for libtoolize/autoreconf in libedit and libunistring.
+for tool in $(nix build --inputs-from "$(realpath "$repo")" --no-link --print-out-paths nixpkgs#nasm nixpkgs#gnum4); do
     PATH=$tool/bin:$PATH
 done
 export PATH

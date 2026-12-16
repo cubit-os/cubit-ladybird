@@ -18,9 +18,6 @@
 #include <cubit/channels.h>
 #include <signal.h>
 
-// compat/cubit/icu-data-parameter.cpp: this program's own value.
-extern "C" long cubit_ladybird_parameters_value(char* value, size_t maximum);
-
 namespace CuBitPort {
 
 // How long a launched program waits for its launcher to answer the meeting
@@ -213,48 +210,6 @@ ErrorOr<NonnullOwnPtr<IPC::Transport>> take_launch_transport()
     if (status != 0)
         return Error::from_errno(status == CUBIT_CHANNEL_TIMED_OUT ? ETIMEDOUT : ECONNREFUSED);
     return IPC::Transport::adopt_channel(end);
-}
-
-// A string field of the canonical value: name => "text".
-static Optional<ByteString> field(StringView value, StringView name)
-{
-    auto key = ByteString::formatted("{} => \"", name);
-    auto start = value.find(key);
-    if (!start.has_value())
-        return {};
-    auto rest = value.substring_view(*start + key.length());
-    auto end = rest.find('"');
-    if (!end.has_value())
-        return {};
-    return ByteString { rest.substring_view(0, *end) };
-}
-
-ErrorOr<LadybirdParameters> own_parameters()
-{
-    char value[MAXIMUM_PARAMETER_BYTES];
-    long length = cubit_ladybird_parameters_value(value, sizeof value);
-    if (length <= 0)
-        return Error::from_string_literal("own_parameters: this program was given no Ladybird_Parameters value");
-    StringView text { value, static_cast<size_t>(length) };
-    LadybirdParameters parameters;
-    struct Field {
-        StringView name;
-        ByteString* into;
-    };
-    Field const fields[] = {
-        { "icu_data"sv, &parameters.icu_data },
-        { "certificate"sv, &parameters.certificate },
-        { "install_root"sv, &parameters.install_root },
-        { "profile"sv, &parameters.profile },
-        { "time_zone"sv, &parameters.time_zone },
-    };
-    for (auto const& wanted : fields) {
-        auto value = field(text, wanted.name);
-        if (!value.has_value())
-            return Error::from_string_literal("own_parameters: a malformed Ladybird_Parameters value");
-        *wanted.into = value.release_value();
-    }
-    return parameters;
 }
 
 }

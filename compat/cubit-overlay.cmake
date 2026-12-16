@@ -98,13 +98,40 @@ if(CUBIT_OVERLAY_HEADERS GREATER 0)
     include_directories(BEFORE "${CUBIT_OVERLAY_INCLUDE_DIR}")
 endif()
 
+# Rust crate overlays: stage a symlink-shadowed Cargo workspace view in the
+# build directory so Cargo compiles CuBit's SHA-256-guarded replacements while
+# Ladybird's own checkout stays 100% unmodified.
+set(CUBIT_RUST_WORKSPACE_DIR "")
+if(CUBIT_OVERLAY_RUST)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(CUBIT_RUST_WORKSPACE_DIR "${CMAKE_BINARY_DIR}/cubit-rust-workspace")
+    set(_cubit_rust_stage_args
+        --upstream "${LADYBIRD_SOURCE_DIR}"
+        --port "${CUBIT_PORT_DIR}"
+        --out "${CUBIT_RUST_WORKSPACE_DIR}")
+    foreach(_line IN LISTS CUBIT_OVERLAY_RUST)
+        string(REGEX REPLACE "[ \t]+" ";" _fields "${_line}")
+        list(GET _fields 2 _upstream)
+        list(GET _fields 4 _replacement)
+        list(APPEND _cubit_rust_stage_args --replace "${_upstream}=${_replacement}")
+    endforeach()
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/overlay/stage-rust-workspace.py"
+            ${_cubit_rust_stage_args}
+        RESULT_VARIABLE _cubit_rust_stage_rc)
+    if(NOT _cubit_rust_stage_rc EQUAL 0)
+        message(FATAL_ERROR "cubit-overlay: stage-rust-workspace.py failed (${_cubit_rust_stage_rc})")
+    endif()
+endif()
+
 # Port files added to an upstream target (not replacing anything): the CuBit
 # launch (compat/launch/LadybirdLaunch.cpp), which LibIPC's startup
 # transport and the UI's Hub launch call. Each "TARGET SOURCE".
 set(CUBIT_PORT_SOURCES
     "LibIPC compat/launch/LadybirdLaunch.cpp"
     "LibIPC compat/ipc/PipeBridge.cpp"
-    "LibCore compat/launch/CoreLaunch.cpp")
+    "LibCore compat/launch/CoreLaunch.cpp"
+    "LibCore compat/launch/LadybirdParameters.cpp")
 
 # Source swaps, once every target exists (the end of the top directory).
 function(_cubit_overlay_apply)

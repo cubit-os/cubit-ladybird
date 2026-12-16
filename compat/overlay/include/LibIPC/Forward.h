@@ -17,7 +17,6 @@
 namespace IPC {
 
 class Attachment;
-class AutoCloseFileDescriptor;
 class Decoder;
 class Encoder;
 class Message;

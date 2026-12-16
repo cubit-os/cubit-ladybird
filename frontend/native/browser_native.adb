@@ -229,6 +229,12 @@ package body Browser_Native is
                Buttons : constant Unsigned_64 := CuBit.UI.Input.Pointer_Buttons (Event);
             begin
                if Event.kind = CuBit.UI.Input.INPUT_POINTER_MOVE
+                 and then (Held_Buttons and PRIMARY_BIT) /= 0
+                 and then (Buttons and PRIMARY_BIT) = 0
+               then
+                  Next.Button := Primary;
+                  Next.Action := CuBit.UI.Controls.Pointer_Release;
+               elsif Event.kind = CuBit.UI.Input.INPUT_POINTER_MOVE
                  and then (Buttons and SECONDARY_BIT) /= (Held_Buttons and SECONDARY_BIT)
                then
                   Next.Button := Secondary;
@@ -243,6 +249,13 @@ package body Browser_Native is
                end if;
                Held_Buttons := Buttons and (PRIMARY_BIT or SECONDARY_BIT or MIDDLE_BIT);
             end;
+            Handle (View, Next, Controls);
+         when CuBit.UI.Input.INPUT_RESYNC =>
+            Held_Buttons := CuBit.UI.Input.Pointer_Buttons (Event) and 7;
+            Next.Kind := Pointer_Event;
+            Next.X := CuBit.UI.Input.Pointer_X (Event);
+            Next.Y := CuBit.UI.Input.Pointer_Y (Event);
+            Next.Action := CuBit.UI.Controls.Pointer_Cancel;
             Handle (View, Next, Controls);
          when CuBit.UI.Input.INPUT_POINTER_WHEEL =>
             Next.Kind := Wheel;
@@ -267,8 +280,22 @@ package body Browser_Native is
    function Deadline return Unsigned_64 is
       Due_Us : constant Unsigned_64 := Next_Deadline_Us (View);
       Now_Ms : constant Unsigned_64 := CuBit.Monotonic.Milliseconds;
+      Published : constant CuBit.UI.App.Publish_Record := CuBit.UI.App.Last_Publish;
+      Need_Announce : Boolean := False;
    begin
-      if Core_Pending then
+      if Published.Accepted and then Published.At_Us /= Last_Published
+        and then Page_Copied (View) and then Location (View)'Length > 0
+        and then Interfaces.C."/=" (Browser_Core.Page_Frame_Current (Active_Tab (View)), 0)
+      then
+         declare
+            Address : constant String := Location (View);
+            Kept : constant Natural := Natural'Min (Address'Length, ANNOUNCED_BYTES);
+         begin
+            Need_Announce :=
+              Address (Address'First .. Address'First + Kept - 1) /= Announced (1 .. Announced_Length);
+         end;
+      end if;
+      if Core_Pending or else Need_Announce then
          return Now_Ms;
       end if;
       return (if Due_Us = Unsigned_64'Last then 0 else Unsigned_64'Max (Due_Us / MICROSECONDS_PER_MILLISECOND, Now_Ms));

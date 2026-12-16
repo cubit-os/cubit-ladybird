@@ -309,7 +309,7 @@ ErrorOr<void> verify_confinement(Helper helper, StringView stage)
 #if defined(CUBIT_SANDBOX_REQUESTSERVER)
 namespace RequestServer {
 
-ErrorOr<void> apply_sandbox(StringView, Vector<ByteString> const&, Optional<StringView>)
+ErrorOr<void> apply_sandbox(StringView, Vector<ByteString> const&, Vector<ByteString> const&, Optional<StringView>)
 {
     return CuBitSandbox::verify_confinement(CuBitSandbox::Helper::RequestServer, "serving"sv);
 }

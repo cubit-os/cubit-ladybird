@@ -31,7 +31,7 @@
           (start_url String "")))
 (Executable_Manifest
   identity => "org.ladybird.browser"
-  version => "2026.47.8"
+  version => "2026.50.2"
   # Its name for people: the task button's label (UI-061; CuBit branch ui-taskbar).
   app => (App_Declaration.Declared (App_Presentation name => "Ladybird"))
   requests => [

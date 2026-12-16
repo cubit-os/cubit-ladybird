@@ -290,7 +290,7 @@ u64 BrowserCore::adopt_new_view(Gfx::IntSize viewport)
         .device_pixel_ratio = device_pixel_ratio(),
         .maximum_frames_per_second = m_options.frames_per_second > 0 ? m_options.frames_per_second : DEFAULT_FRAMES_PER_SECOND,
         .display_id = {},
-        .screen_shows_high_dynamic_range = false,
+        .high_dynamic_range_headroom = {},
         .system_theme = system_theme(),
         .screen_rects = {},
         .owner_view_id = {},

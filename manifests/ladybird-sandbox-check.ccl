@@ -9,7 +9,7 @@
 (type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
 (Executable_Manifest
   identity => "org.ladybird.sandbox-check"
-  version => "2026.47.8"
+  version => "2026.50.2"
   requests => [
     (service "process-manager" "process-manager") (service "launch" "launch")
     (service "launcher" "launcher") (Request.Offerable_Self "self-offer")

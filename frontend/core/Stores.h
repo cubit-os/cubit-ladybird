@@ -51,7 +51,7 @@ public:
     // The Hub's view of a page visit, a later title and a favicon.
     void visited(URL::URL const&, Optional<String> const& title, WebView::HistoryVisitTransition);
     void visited_title(URL::URL const&, String const& title);
-    void favicon(URL::URL const&, ByteBuffer png);
+    void favicon(URL::URL const&, ByteBuffer png, Optional<URL::URL const&> icon_url = {}, ReadonlySpan<URL::URL> redirect_sources = {});
 
     // Called when the bookmarks change (from the window or a bookmarks page).
     Function<void()> on_bookmarks_change;

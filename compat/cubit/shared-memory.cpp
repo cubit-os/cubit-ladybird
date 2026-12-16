@@ -84,6 +84,10 @@ void cubit_port_memory_keep(int fd);
 // For TransportCuBit: a sealed token holding a copy of the regular file
 // open read-only at fd, or -1 (errno ENOTSUP for any other descriptor).
 int cubit_port_memory_snapshot(int fd);
+// For TransportCuBit: a fresh sealed token holding a copy of an existing
+// shared-memory token's bytes (fallback when the kernel refuses to derive
+// a grandchild from a terminal grant).
+int cubit_port_memory_clone(int fd);
 // A token for a mapped grant of size bytes at base, or -1; read_only: the
 // grant was mapped read-only.
 int cubit_port_memory_adopt(void* base, size_t size, uint64_t grant, int read_only);
@@ -285,14 +289,18 @@ extern "C" int __wrap_munmap(void* address, size_t length)
     return __real_munmap(address, length);
 }
 
-// Optional hook provided by LibIPC (compat/ipc/RawAttachment.cpp) to release
+// Optional hooks provided by LibIPC (compat/ipc/RawAttachment.cpp) and
+// libipc_rust (compat/overlay/rust/libipc_rust/transport_socket.rs) to release
 // CuBit channel/ticket token fds when Rust drops an OwnedFd.
 extern "C" void cubit_port_raw_attachment_close(int fd) __attribute__((weak));
+extern "C" void cubit_port_rust_token_close(int fd) __attribute__((weak));
 
 extern "C" int __wrap_close(int fd)
 {
     if (cubit_port_raw_attachment_close)
         cubit_port_raw_attachment_close(fd);
+    if (cubit_port_rust_token_close)
+        cubit_port_rust_token_close(fd);
     {
         Locker locker;
         if (auto* region = region_for(fd)) {
@@ -511,6 +519,50 @@ extern "C" int cubit_port_memory_snapshot(int fd)
     {
         Locker locker;
         region_for(token)->seals = ALL_SEALS;
+    }
+    return token;
+}
+
+extern "C" int cubit_port_memory_clone(int fd)
+{
+    void const* src_base = nullptr;
+    size_t size = 0;
+    size_t src_index = 0;
+    {
+        Locker locker;
+        auto* region = region_for(fd);
+        if (!region) {
+            errno = ENOTSUP;
+            return -1;
+        }
+        src_base = region->base;
+        size = region->size;
+        src_index = static_cast<size_t>(region_of_descriptor[fd] - 1);
+        region->mappings++;
+    }
+    int token = __wrap_memfd_create("clone", 0);
+    if (token >= 0) {
+        if (__wrap_ftruncate(token, static_cast<off_t>(size)) != 0) {
+            __wrap_close(token);
+            token = -1;
+        } else {
+            void* dst_base = nullptr;
+            {
+                Locker locker;
+                dst_base = region_for(token)->base;
+            }
+            if (size > 0 && src_base && dst_base)
+                memcpy(dst_base, src_base, size);
+            {
+                Locker locker;
+                region_for(token)->seals = ALL_SEALS;
+            }
+        }
+    }
+    {
+        Locker locker;
+        regions[src_index].mappings--;
+        release_if_unused(regions[src_index]);
     }
     return token;
 }

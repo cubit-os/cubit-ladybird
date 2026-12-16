@@ -19,3 +19,5 @@ cubit:compat/cubit/shared-memory.cpp:close
 cubit:compat/cubit/shared-memory.cpp:munmap
 cubit:compat/cubit/shared-memory.cpp:read
 cubit:compat/cubit/shared-memory.cpp:write
+cubit:compat/cubit/fstatfs.cpp:fstatfs
+cubit:compat/cubit/thread-stack-cap.cpp:pthread_attr_setstacksize

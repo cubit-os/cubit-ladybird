@@ -256,11 +256,14 @@ public:
         return { CUBIT_SAMPLE_RATE, ChannelMap::stereo() };
     }
 
+    StringView name() const override { return "CuBit"sv; }
+
     NonnullRefPtr<Core::ThreadedPromise<void>> resume() override { return m_state->resume(); }
     NonnullRefPtr<Core::ThreadedPromise<void>> drain_buffer_and_suspend() override { return m_state->drain_buffer_and_suspend(); }
     NonnullRefPtr<Core::ThreadedPromise<void>> discard_buffer_and_suspend() override { return m_state->discard_buffer_and_suspend(); }
     void notify_data_available() override { m_state->notify_data_available(); }
     NonnullRefPtr<Core::ThreadedPromise<void>> set_volume(double volume) override { return m_state->set_volume(volume); }
+    void set_on_output_lost(Function<void()>) override { }
 
 private:
     NonnullRefPtr<State> m_state;

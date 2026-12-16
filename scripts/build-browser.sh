@@ -121,8 +121,20 @@ out=$work/out/browser-$variant
 mkdir -p "$out"
 : > "$out/sizes.txt"
 for target in "${targets[@]}"; do
-    binary=$(find "$build/bin" "$build/libexec" -maxdepth 1 -name "$target" -type f 2>/dev/null | head -1)
-    [ -n "$binary" ] || { echo "build-browser.sh: no binary for $target" >&2; exit 1; }
+    # Upstream 2026.49+ renames helper executables via OUTPUT_NAME (ladybird-*).
+    case "$target" in
+        Hub)                output_name=ladybird-hub ;;
+        WebContent)         output_name=ladybird-render ;;
+        RequestServer)      output_name=ladybird-net ;;
+        ImageDecoder)       output_name=ladybird-image ;;
+        Compositor)         output_name=ladybird-gpu ;;
+        MediaServer)        output_name=ladybird-media ;;
+        AudioServer)        output_name=ladybird-audio ;;
+        VideoDecoderServer) output_name=ladybird-video ;;
+        *)                  output_name=$target ;;
+    esac
+    binary=$(find "$build/bin" "$build/libexec" -maxdepth 1 \( -name "$target" -o -name "$output_name" \) -type f 2>/dev/null | head -1)
+    [ -n "$binary" ] || { echo "build-browser.sh: no binary for $target ($output_name)" >&2; exit 1; }
     cp "$binary" "$out/$target"
     strip -o "$out/$target.stripped" "$binary"
     printf '%s\t%s\t%s\n' "$target" "$(stat -c %s "$binary")" "$(stat -c %s "$out/$target.stripped")" >> "$out/sizes.txt"

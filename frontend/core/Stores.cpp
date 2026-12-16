@@ -140,14 +140,14 @@ void Stores::visited_title(URL::URL const& url, String const& title)
     m_history->update_title(url, title);
 }
 
-void Stores::favicon(URL::URL const& url, ByteBuffer png)
+void Stores::favicon(URL::URL const& url, ByteBuffer png, Optional<URL::URL const&> icon_url, ReadonlySpan<URL::URL> redirect_sources)
 {
     auto hash = m_favicons->add_favicon(move(png));
     if (!hash.has_value())
         return;
     m_favicon_hashes.set(url.serialize(), *hash);
     m_history->update_favicon(url, *hash);
-    m_bookmarks->update_favicon(url, *hash);
+    m_bookmarks->update_favicon(url, *hash, icon_url, redirect_sources);
 }
 
 bool Stores::toggle_bookmark(URL::URL const& url, Optional<String> title)

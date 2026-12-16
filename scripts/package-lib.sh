@@ -43,7 +43,7 @@ manifest_for() {
 $parameters_type
 (Executable_Manifest
   identity => "org.ladybird.$(echo "$program" | tr '[:upper:]' '[:lower:]')"
-  version => "2026.47.8"
+  version => "2026.50.2"
   requests => [(service "filesystem" "filesystem") (service "logstore" "logstore")]
   optional => ["logstore"]
 $parameters_field
@@ -87,7 +87,10 @@ bundle_fonts() {
     cp "$repo/userspace/lib/ui/licenses/IBM_PLEX_OFL.txt" "$into/OFL.txt"
     for face in IBMPlexSans-Regular IBMPlexSans-Bold IBMPlexSans-Italic IBMPlexSans-BoldItalic \
                 IBMPlexSerif-Regular IBMPlexSerif-Bold IBMPlexSerif-Italic IBMPlexSerif-BoldItalic \
-                IBMPlexMono-Regular IBMPlexMono-Bold IBMPlexMono-Italic IBMPlexMono-BoldItalic; do
+                IBMPlexMono-Regular IBMPlexMono-Bold IBMPlexMono-Italic IBMPlexMono-BoldItalic \
+                IBMPlexSansJP-Regular IBMPlexSansSC-Regular IBMPlexSansTC-Regular \
+                IBMPlexSansKR-Regular IBMPlexSansArabic-Regular IBMPlexSansHebrew-Regular \
+                IBMPlexSansDevanagari-Regular IBMPlexSansThai-Regular IBMPlexMath-Regular; do
         cp "$plex/$face.ttf" "$into/"
     done
     cp "$port/manifests/fonts.conf" "$into/fonts.conf"
