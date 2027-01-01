@@ -15,12 +15,13 @@
 (type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
 (Executable_Manifest
   identity => "org.ladybird.test262-runner"
-  version => "2026.50.2"
+  version => "2026.52.0"
   requests => [
     (service "filesystem" "filesystem")
     # The libc's diagnostics (CuBit.Libc_Log).
     (service "logstore" "logstore")]
   optional => ["logstore"]
+  scopes => [Scope.Owned_Execute]
   inlets => [(Inlet "unix.stdin" Element.Text pages => 16)]
   outlets => [
     (Outlet "unix.stdout" Element.Text pages => 128)

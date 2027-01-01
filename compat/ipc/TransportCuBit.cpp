@@ -596,7 +596,9 @@ bool TransportCuBit::read_and_parse(Vector<NonnullOwnPtr<Message>>& batch)
         batch.append(move(message));
         index += frame_size.value();
     }
-    if (index > 0)
+    if (index == m_unprocessed_bytes.size())
+        m_unprocessed_bytes.clear_with_capacity();
+    else if (index > 0)
         m_unprocessed_bytes.remove(0, index);
 
     if (ended)
@@ -791,8 +793,20 @@ ErrorOr<void> TransportCuBit::post_message(MessageDataType bytes, Vector<Attachm
     }
     attachments.clear();
 
-    TRY(write_all(head.span()));
-    return write_all(bytes.span());
+    // Coalesce header + payload for typical small/medium IPC messages so the
+    // peer receives the entire frame in a single channel wakeup instead of two.
+    constexpr size_t INLINE_COALESCE_BYTES = 4096;
+    if (head.size() + bytes.size() <= INLINE_COALESCE_BYTES) {
+        u8 inline_frame[INLINE_COALESCE_BYTES];
+        __builtin_memcpy(inline_frame, head.data(), head.size());
+        if (!bytes.is_empty())
+            __builtin_memcpy(inline_frame + head.size(), bytes.data(), bytes.size());
+        TRY(write_all(ReadonlyBytes { inline_frame, head.size() + bytes.size() }));
+    } else {
+        TRY(write_all(head.span()));
+        TRY(write_all(bytes.span()));
+    }
+    return {};
 }
 
 ErrorOr<void> TransportCuBit::wait_until_met()

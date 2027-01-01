@@ -51,9 +51,20 @@ python3 "$repo/tools/sign_programs.py" "$dest/cubit" --signing "$signing" \
 bash "$here/build-browser.sh" linux-musl "${helpers[@]}" "$smoke"
 twin=$dest/twin
 rm -rf "$twin"
-mkdir -p "$twin/bin"
+mkdir -p "$twin/bin" "$twin/libexec"
 for program in "${helpers[@]}"; do
-    cp "$work/out/browser-linux-musl/$program" "$twin/bin/"
+    case "$program" in
+        Hub)                out_name=ladybird-hub ;;
+        WebContent)         out_name=ladybird-render ;;
+        RequestServer)      out_name=ladybird-net ;;
+        ImageDecoder)       out_name=ladybird-image ;;
+        Compositor)         out_name=ladybird-gpu ;;
+        MediaServer)        out_name=ladybird-media ;;
+        AudioServer)        out_name=ladybird-audio ;;
+        VideoDecoderServer) out_name=ladybird-video ;;
+        *)                  out_name=$program ;;
+    esac
+    cp "$work/out/browser-linux-musl/$program" "$twin/bin/$out_name"
 done
 cp "$work/out/browser-linux-musl/$smoke" "$twin/bin/"
 cp -r "$dest/cubit/ladybird/data" "$dest/cubit/ladybird/certs" "$dest/cubit/ladybird/share" \

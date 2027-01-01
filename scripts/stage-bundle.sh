@@ -33,7 +33,7 @@ work=$(realpath -m "${LADYBIRD_WORK:-$port/build}")
 source "$here/canonical-paths.sh"
 name=Ladybird
 version=$(awk '$1 == "ladybird" { print $2 }' "$port/UPSTREAM" | head -1)
-release=2026.47.8
+release=2026.52.0
 programs=(Hub WebContent RequestServer ImageDecoder Compositor)
 
 bash "$here/build-browser.sh" cubit "${programs[@]}"
@@ -67,6 +67,7 @@ cp -r "$build/share/Lagom" "$bundle/share/"
 rm -rf "$bundle/share/Lagom/icu"
 # The fonts and fontconfig's configuration (package-lib.sh's bundle_fonts).
 bundle_fonts "$bundle/fonts"
+build_fontconfig_cache "$bundle"
 
 python3 - "$bundle" "$dest/$name/$release.json" "$name" "$release" "$version" \
     "$(git -C "$port" rev-parse HEAD)" "$(git -C "$port" status --porcelain | grep -q . && echo dirty || echo clean)" <<'PY'

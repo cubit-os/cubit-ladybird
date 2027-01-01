@@ -55,6 +55,7 @@ cp -r "$build/share/Lagom" "$dest/ladybird/share/"
 # install_root/fonts/fonts.conf), as stage-headless.sh writes them.
 bundle_fonts "$dest/ladybird/fonts"
 rm -rf "$dest/ladybird/share/Lagom/icu"
+build_fontconfig_cache "$dest/ladybird"
 # The window's parameter defaults (frontend/native/manifest.ccl) name the
 # bundle's own files, as installed at @system/ladybird: each must be here.
 for default in $(grep -o '"@system/ladybird/[^"]*\.[a-z]*"' "$port/frontend/native/manifest.ccl" | tr -d '"'); do

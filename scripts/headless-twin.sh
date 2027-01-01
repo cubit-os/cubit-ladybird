@@ -29,5 +29,5 @@ mkdir -p "$profile/config" "$profile/data" "$profile/cache"
 icu_data=$(ls "$twin/data/"icudt*l.dat | head -1)
 env -i PATH=/usr/bin:/bin HOME="$profile" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" \
     XDG_CACHE_HOME="$profile/cache" TZ=UTC LADYBIRD_ICU_DATA="$icu_data" FONTCONFIG_FILE="$twin/fonts/fonts.conf" \
-    "$twin/bin/cubit-browser-smoke" --hub "$twin/bin/Hub" --out "$out" --size 1024x768 --notches 3 --timeout 240 \
+    "$twin/bin/cubit-browser-smoke" --hub "$twin/bin/ladybird-hub" --out "$out" --size 1024x768 --notches 3 --timeout 240 \
     "${urls[@]}"
