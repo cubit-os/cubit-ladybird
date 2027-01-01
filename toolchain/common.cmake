@@ -62,5 +62,5 @@ endforeach()
 # Rust: the same target as the C++ (std built from source with
 # -Zbuild-std; see build-js.sh), the same CPU, and the code model CuBit's
 # C and C++ use (static, non-PIE, no red zone).
-set(RUST_TARGET_TRIPLE x86_64-unknown-linux-musl CACHE INTERNAL "Rust target triple")
+set(RUST_TARGET_TRIPLE x86_64-unknown-linux-musl CACHE STRING "Rust target triple" FORCE)
 set(RUSTC_TARGET_CPU_FLAGS -Ctarget-cpu=x86-64-v3 -Crelocation-model=static -Cno-redzone=yes ${cubit_rust_remaps})

@@ -165,6 +165,51 @@ static ErrorOr<Vector<u8>> places_region(ReadonlySpan<DelegatedPlace> places)
     return region;
 }
 
+// 32-byte startup handoff header written on every newly opened launch channel
+// so take_launch_transport() knows whether to adopt the launch channel directly
+// (launch_program) or switch to a pre-created startup channel ticket
+// (WebView::Process::spawn / spawn_with_startup_channel).
+struct StartupHandoffHeader {
+    u64 magic { 0 };
+    u64 ticket[3] { 0, 0, 0 };
+};
+static_assert(sizeof(StartupHandoffHeader) == 32);
+static constexpr u64 STARTUP_MAGIC_DIRECT = 0x5249445449425543ULL; // "CUBITDIR"
+static constexpr u64 STARTUP_MAGIC_TICKET = 0x544B545449425543ULL; // "CUBITTKT"
+
+static ErrorOr<void> send_startup_header(cubit_channel* channel, StartupHandoffHeader const& header)
+{
+    if (!channel)
+        return Error::from_errno(EINVAL);
+    auto const* bytes = reinterpret_cast<u8 const*>(&header);
+    size_t sent_total = 0;
+    while (sent_total < sizeof(header)) {
+        long wrote = cubit_channel_send(channel, bytes + sent_total, sizeof(header) - sent_total);
+        if (wrote < 0)
+            return Error::from_errno(EPIPE);
+        if (wrote == 0) {
+            int waited = cubit_channel_wait(channel, CUBIT_CHANNEL_WRITABLE, cubit_channel_now() + LAUNCH_CHANNEL_DEADLINE_MS);
+            if (waited < 0)
+                return Error::from_errno(waited == CUBIT_CHANNEL_TIMED_OUT ? ETIMEDOUT : EPIPE);
+            continue;
+        }
+        sent_total += static_cast<size_t>(wrote);
+    }
+    return {};
+}
+
+ErrorOr<void> send_startup_direct(cubit_channel* channel)
+{
+    StartupHandoffHeader header { .magic = STARTUP_MAGIC_DIRECT, .ticket = { 0, 0, 0 } };
+    return send_startup_header(channel, header);
+}
+
+ErrorOr<void> send_startup_ticket(cubit_channel* channel, u64 const ticket[3])
+{
+    StartupHandoffHeader header { .magic = STARTUP_MAGIC_TICKET, .ticket = { ticket[0], ticket[1], ticket[2] } };
+    return send_startup_header(channel, header);
+}
+
 ErrorOr<LaunchedProgram> launch_program(StringView program, LadybirdParameters const& parameters,
     ReadonlySpan<ByteString> arguments, ReadonlySpan<DelegatedPlace> places)
 {
@@ -186,6 +231,10 @@ ErrorOr<LaunchedProgram> launch_program(StringView program, LadybirdParameters c
         value.characters(), value.length(), &child, &channel);
     if (error != 0)
         return launch_error(error);
+    if (auto sent = send_startup_direct(channel); sent.is_error()) {
+        cubit_channel_close(channel);
+        return sent.release_error();
+    }
     auto transport = TRY(IPC::Transport::adopt_channel(channel));
     return LaunchedProgram { move(transport), LaunchedProgramAccess::make(child) };
 }
@@ -209,7 +258,43 @@ ErrorOr<NonnullOwnPtr<IPC::Transport>> take_launch_transport()
         return Error::from_string_literal("take_launch_transport: no launcher endpoint (the manifest's (service \"launcher\" \"launcher\"))");
     if (status != 0)
         return Error::from_errno(status == CUBIT_CHANNEL_TIMED_OUT ? ETIMEDOUT : ECONNREFUSED);
-    return IPC::Transport::adopt_channel(end);
+
+    StartupHandoffHeader header {};
+    auto* dst = reinterpret_cast<u8*>(&header);
+    size_t read_total = 0;
+    u64 deadline = cubit_channel_now() + LAUNCH_CHANNEL_DEADLINE_MS;
+    while (read_total < sizeof(header)) {
+        long got = cubit_channel_receive(end, dst + read_total, sizeof(header) - read_total);
+        if (got < 0) {
+            cubit_channel_close(end);
+            return Error::from_errno(EPIPE);
+        }
+        if (got == 0) {
+            int waited = cubit_channel_wait(end, CUBIT_CHANNEL_READABLE, deadline);
+            if (waited < 0) {
+                cubit_channel_close(end);
+                return Error::from_errno(waited == CUBIT_CHANNEL_TIMED_OUT ? ETIMEDOUT : EPIPE);
+            }
+            continue;
+        }
+        read_total += static_cast<size_t>(got);
+    }
+
+    if (header.magic == STARTUP_MAGIC_DIRECT)
+        return IPC::Transport::adopt_channel(end);
+    if (header.magic == STARTUP_MAGIC_TICKET) {
+        cubit_channel_close(end);
+        cubit_channel_ticket raw {};
+        static_assert(sizeof(raw.words) == sizeof(header.ticket));
+        __builtin_memcpy(raw.words, header.ticket, sizeof(raw.words));
+        cubit_channel* real_end = nullptr;
+        int import_status = cubit_channel_import(&raw, &real_end, cubit_channel_now() + LAUNCH_CHANNEL_DEADLINE_MS);
+        if (import_status != 0)
+            return Error::from_errno(import_status == CUBIT_CHANNEL_TIMED_OUT ? ETIMEDOUT : ECONNREFUSED);
+        return IPC::Transport::adopt_channel(real_end);
+    }
+    cubit_channel_close(end);
+    return Error::from_errno(EPROTO);
 }
 
 }

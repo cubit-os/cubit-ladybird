@@ -71,7 +71,7 @@ TransportHandle::TransportHandle(File file, ByteBuffer unprocessed_bytes, Vector
         cubit_channel* channel = nullptr;
         u64 words[3] {};
         int kind = cubit_port_rust_token_take(fd, &channel, words);
-        if (kind == 1) {
+        if (kind == 1 || kind == 3) {
             m_end = channel;
         } else if (kind == 2) {
             ChannelTicket ticket {};
@@ -208,6 +208,26 @@ ErrorOr<void> TransportHandle::hand_over_to_rust(Function<void(LadybirdIPCTransp
     });
     m_unprocessed_bytes.clear();
     return {};
+}
+
+ErrorOr<ChannelTicket> TransportHandle::take_startup_ticket(cubit_channel* via_launch_channel) const
+{
+    if (!m_unprocessed_bytes.is_empty() || !m_unprocessed_attachments.is_empty())
+        return Error::from_string_literal("A startup channel cannot have been read from");
+    if (m_ticket.has_value())
+        return *m_ticket;
+    if (m_end && via_launch_channel) {
+        auto* end = exchange(m_end, nullptr);
+        cubit_channel_ticket raw {};
+        if (int status = cubit_channel_export(end, via_launch_channel, &raw); status != 0) {
+            cubit_channel_close(end);
+            return channel_error(status);
+        }
+        ChannelTicket ticket {};
+        __builtin_memcpy(ticket.words, raw.words, sizeof ticket.words);
+        return ticket;
+    }
+    return Error::from_string_literal("A startup channel needs a handle");
 }
 
 ErrorOr<TransportHandlePair> TransportHandle::create_pair()

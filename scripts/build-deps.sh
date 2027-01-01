@@ -80,7 +80,7 @@ fi
 # (QUIC needs UDP sockets, which CuBit's libc does not offer programs).
 ports=(angle brotli curl dbus fast-float ffmpeg fontconfig harfbuzz icu libavif
     libjpeg-turbo libpsl libedit libwebp libyuv llvm-libc pdfjs sdl3
-    simdjson simdutf skia sqlite3 tiff wuffs zlib zmij)
+    simdutf skia sqlite3 wuffs zlib zmij)
 dropped=(curl:http3 skia:vulkan ffmpeg:vulkan ffmpeg:vaapi)
 triplet=x64-linux-musl
 

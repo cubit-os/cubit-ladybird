@@ -93,7 +93,7 @@ public:
     void interrupt_wait_until_readable();
 
     // Posting has no queue: nothing to flush.
-    void flush() { }
+    void flush(Optional<MonotonicTime> = {}) { }
     // Waits until the IO thread has read everything the peer had written.
     void wait_until_incoming_is_current();
 

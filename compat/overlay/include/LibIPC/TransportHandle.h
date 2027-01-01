@@ -56,6 +56,9 @@ public:
     // structure before it returns. See TransportHandleFFI.h.
     ErrorOr<void> hand_over_to_rust(Function<void(LadybirdIPCTransportHandle)> const&) const;
 
+    // Extracts the channel ticket a newly spawned helper should import as its startup transport.
+    ErrorOr<ChannelTicket> take_startup_ticket(cubit_channel* via_launch_channel) const;
+
     // Both ends of a new channel, for a process that connects two others without touching the channel itself.
     static ErrorOr<TransportHandlePair> create_pair();
 

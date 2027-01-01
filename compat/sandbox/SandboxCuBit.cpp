@@ -343,7 +343,7 @@ namespace Compositor {
 ErrorOr<void> restrict_filesystem(StringView)
 {
 #        if defined(USE_FONTCONFIG)
-    (void)Gfx::GlobalFontConfig::the();
+    Gfx::GlobalFontConfig::load();
 #        endif
     return CuBitSandbox::verify_confinement(CuBitSandbox::Helper::Compositor, "before its GPU driver"sv);
 }
