@@ -31,7 +31,7 @@
           (start_url String "")))
 (Executable_Manifest
   identity => "org.ladybird.browser"
-  version => "2026.50.2"
+  version => "2026.52.0"
   # Its name for people: the task button's label (UI-061; CuBit branch ui-taskbar).
   app => (App_Declaration.Declared (App_Presentation name => "Ladybird"))
   requests => [
@@ -41,8 +41,9 @@
     (service "filesystem" "filesystem")
     (network Network_Action.TCP_Connect "0.0.0.0" 96 1 65535 true 48 "network")
     (service "mixer" "mixer")
+    (Request.Publication "display-timing")
     (service "logstore" "logstore")]
-  optional => ["mixer" "logstore"]
+  optional => ["mixer" "display-timing" "logstore"]
   scopes => [
     (filesystem [File_Right.Read] "@system/ladybird")
     (filesystem [File_Right.Read File_Right.Write File_Right.Create] "@system/ladybird-profile")]

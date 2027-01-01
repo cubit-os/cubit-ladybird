@@ -90,8 +90,10 @@ export CARGO_HOME=$work/cargo-home
 # main branch; it gets the pinned one (deps/pinned-files) where it looks,
 # with its downloads off.
 caches=$work/ladybird-caches
-mkdir -p "$caches/HSTSPreload"
+mkdir -p "$caches/HSTSPreload" "$caches/NotoEmoji/8998f5dd683424a73e2314a8c1f1e359c19e8742"
 cp "$deps/files/transport_security_state_static.json" "$caches/HSTSPreload/"
+cp "$deps/files/Noto-COLRv1.ttf" "$caches/NotoEmoji/8998f5dd683424a73e2314a8c1f1e359c19e8742/Noto-COLRv1.ttf"
+cp "$deps/files/Noto-COLRv1-LICENSE" "$caches/NotoEmoji/8998f5dd683424a73e2314a8c1f1e359c19e8742/LICENSE"
 cmake -S "$port/cmake" -B "$build" -G Ninja \
     -DLADYBIRD_SOURCE_DIR="$src" -DCUBIT_LADYBIRD_VARIANT="$variant" \
     -DCMAKE_TOOLCHAIN_FILE="$vcpkg_root/scripts/buildsystems/vcpkg.cmake" \
@@ -100,7 +102,7 @@ cmake -S "$port/cmake" -B "$build" -G Ninja \
     -DVCPKG_INSTALLED_DIR="$installed" -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_MANIFEST_INSTALL=OFF \
     -DVCPKG_OVERLAY_TRIPLETS="$port/vcpkg/triplets" \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_SHARED_LIBS=OFF \
-    -DENABLE_JS_JIT=OFF -DBUILD_TESTING=OFF \
+    -DENABLE_JS_JIT=ON -DBUILD_TESTING=OFF \
     -DLADYBIRD_ENABLE_CPPTRACE=OFF -DLADYBIRD_ENABLE_CCACHE=OFF \
     -DLADYBIRD_ENABLE_UPDATE_CHECK=OFF \
     -DENABLE_NETWORK_DOWNLOADS=OFF -DLADYBIRD_CACHE_DIR="$caches" \

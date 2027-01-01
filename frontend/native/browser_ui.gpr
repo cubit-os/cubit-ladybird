@@ -19,12 +19,22 @@ with "toolkit_flags.gpr";
 library project Browser_UI is
    Cubit := external ("CUBIT");
    Out_Dir := external ("OUT");
+   CVIF_Src := external ("CVIF_SRC");
+   CVIF_Embed := external ("CVIF_EMBED_DIR");
    for Languages use ("Ada");
    for Source_Dirs use
      (".", "../app",
       Cubit & "/userspace/lib/ui", Cubit & "/userspace/lib/input",
       Cubit & "/userspace/lib/theme", Cubit & "/userspace/lib/compositor",
-      Cubit & "/userspace/lib/display", Cubit & "/userspace/allocator/src");
+      Cubit & "/userspace/lib/display", Cubit & "/userspace/lib/foundation/contracts",
+      Cubit & "/userspace/lib/foundation", Cubit & "/userspace/lib/foundation/native",
+      Cubit & "/userspace/lib/foundation/clients/desktop",
+      Cubit & "/userspace/lib/foundation/clients/filesystem",
+      Cubit & "/userspace/allocator/src",
+      CVIF_Src & "/src",
+      Cubit & "/userspace/lib/ui/cvif_embed/spec",
+      CVIF_Embed);
+   for Excluded_Source_Files use ("cvif-c_api.ads", "cvif-c_api.adb");
    for Object_Dir use Out_Dir & "/obj";
    for Library_Dir use Out_Dir & "/lib";
    for Library_Name use "cubit_browser_ui";
@@ -41,5 +51,10 @@ library project Browser_UI is
       for Default_Switches ("Ada") use Ada_Switches;
       --  The secondary stack is the runtime's own business, on purpose.
       for Switches ("browser_secondary_stack.adb") use Ada_Switches & ("-gnatwI");
+      for Switches ("cvif.adb") use Ada_Switches & ("-fno-tree-vrp", "-gnatws");
+      for Switches ("cvif-codec.adb") use Ada_Switches & ("-fno-tree-vrp", "-gnatws");
+      for Switches ("cvif-badges.adb") use Ada_Switches & ("-fno-tree-vrp", "-gnatws");
+      for Switches ("cvif-stock_icons.adb") use Ada_Switches & ("-fno-tree-vrp", "-gnatws");
+      for Switches ("cvif-more_info_icon.adb") use Ada_Switches & ("-fno-tree-vrp", "-gnatws");
    end Compiler;
 end Browser_UI;

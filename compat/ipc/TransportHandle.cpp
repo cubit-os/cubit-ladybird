@@ -11,7 +11,15 @@
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Transport.h>
 #include <LibIPC/TransportHandle.h>
+#include <LibIPC/TransportHandleFFI.h>
 #include <cubit/channels.h>
+
+extern "C" {
+// Exported by compat/overlay/rust/libipc_rust/transport_socket.rs when libipc_rust is linked.
+int cubit_port_rust_token_alloc_channel(cubit_channel* channel) __attribute__((weak));
+int cubit_port_rust_token_alloc_ticket(u64 w0, u64 w1, u64 w2) __attribute__((weak));
+int cubit_port_rust_token_take(int fd, cubit_channel** channel_out, u64* ticket_out) __attribute__((weak));
+}
 
 namespace IPC {
 
@@ -52,6 +60,25 @@ TransportHandle::TransportHandle(cubit_channel* remote_end, ByteBuffer unprocess
     , m_unprocessed_bytes(move(unprocessed_bytes))
     , m_unprocessed_attachments(move(unprocessed_attachments))
 {
+}
+
+TransportHandle::TransportHandle(File file, ByteBuffer unprocessed_bytes, Vector<Attachment> unprocessed_attachments)
+    : m_unprocessed_bytes(move(unprocessed_bytes))
+    , m_unprocessed_attachments(move(unprocessed_attachments))
+{
+    int fd = file.fd();
+    if (fd >= 0 && cubit_port_rust_token_take) {
+        cubit_channel* channel = nullptr;
+        u64 words[3] {};
+        int kind = cubit_port_rust_token_take(fd, &channel, words);
+        if (kind == 1) {
+            m_end = channel;
+        } else if (kind == 2) {
+            ChannelTicket ticket {};
+            __builtin_memcpy(ticket.words, words, sizeof ticket.words);
+            m_ticket = ticket;
+        }
+    }
 }
 
 TransportHandle::TransportHandle(ChannelTicket ticket)
@@ -125,6 +152,62 @@ ErrorOr<NonnullOwnPtr<Transport>> TransportHandle::create_transport() const
         return Transport::adopt_channel(end, move(m_unprocessed_bytes));
     }
     return Error::from_errno(EBADF);
+}
+
+ErrorOr<void> TransportHandle::hand_over_to_rust(Function<void(LadybirdIPCTransportHandle)> const& hand_over) const
+{
+    int token_fd = -1;
+    if (m_end) {
+        if (!cubit_port_rust_token_alloc_channel)
+            return Error::from_errno(ENOTSUP);
+        auto* end = exchange(m_end, nullptr);
+        token_fd = cubit_port_rust_token_alloc_channel(end);
+        if (token_fd < 0)
+            return Error::from_errno(errno ? errno : ENOMEM);
+    } else if (m_ticket.has_value()) {
+        if (!cubit_port_rust_token_alloc_ticket)
+            return Error::from_errno(ENOTSUP);
+        auto ticket = *m_ticket;
+        m_ticket.clear();
+        token_fd = cubit_port_rust_token_alloc_ticket(ticket.words[0], ticket.words[1], ticket.words[2]);
+        if (token_fd < 0)
+            return Error::from_errno(errno ? errno : ENOMEM);
+    } else {
+        return Error::from_errno(EBADF);
+    }
+
+    Vector<int> unprocessed_attachments;
+    TRY(unprocessed_attachments.try_ensure_capacity(m_unprocessed_attachments.size()));
+    for (auto& attachment : m_unprocessed_attachments) {
+        switch (attachment.kind()) {
+        case Attachment::Kind::Descriptor:
+            unprocessed_attachments.unchecked_append(attachment.to_fd());
+            break;
+        case Attachment::Kind::Channel:
+            if (cubit_port_rust_token_alloc_channel)
+                unprocessed_attachments.unchecked_append(cubit_port_rust_token_alloc_channel(attachment.release_channel()));
+            break;
+        case Attachment::Kind::Ticket: {
+            auto t = attachment.ticket();
+            if (cubit_port_rust_token_alloc_ticket)
+                unprocessed_attachments.unchecked_append(cubit_port_rust_token_alloc_ticket(t.words[0], t.words[1], t.words[2]));
+            break;
+        }
+        case Attachment::Kind::None:
+            break;
+        }
+    }
+    m_unprocessed_attachments.clear();
+
+    hand_over({
+        .socket = token_fd,
+        .unprocessed_bytes = m_unprocessed_bytes.data(),
+        .unprocessed_bytes_size = m_unprocessed_bytes.size(),
+        .unprocessed_attachments = unprocessed_attachments.data(),
+        .unprocessed_attachment_count = unprocessed_attachments.size(),
+    });
+    m_unprocessed_bytes.clear();
+    return {};
 }
 
 ErrorOr<TransportHandlePair> TransportHandle::create_pair()

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Linker wrapper for host-executed Rust build tools (build_rust_binary, e.g.
+# ua_stylesheet_compiler). Links statically with musl-cc, maps rustc's
+# -lunwind to GCC's -lgcc_eh, and drops -Wl,-Bdynamic so ld stays static.
+set -euo pipefail
+args=()
+for a in "$@"; do
+    case "$a" in
+        -lunwind)       args+=(-lgcc_eh) ;;
+        -Wl,-Bdynamic)  ;;
+        *)              args+=("$a") ;;
+    esac
+done
+exec "$(dirname "${BASH_SOURCE[0]}")/musl-cc" "${args[@]}"

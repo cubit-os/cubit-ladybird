@@ -23,16 +23,18 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_int, c_long, c_uint, c_void};
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
+use ak::time::MonotonicTime;
+
 use crate::attachment::Attachment;
 pub use crate::receive_queue::{PayloadBytes, ReceivedMessage};
 use crate::transport::{
-    ArrivalListener, Inbox, IncomingMessageObserver, MonotonicDeadline, OutgoingPayload, lock,
+    ArrivalListener, Inbox, IncomingMessageObserver, OutgoingPayload, lock,
 };
 use crate::{MAX_MESSAGE_ATTACHMENT_COUNT, MAX_MESSAGE_PAYLOAD_SIZE};
 
@@ -185,6 +187,7 @@ unsafe impl Sync for ChannelPtr {}
 
 enum TokenEntry {
     Channel(ChannelPtr),
+    AttachedChannel(ChannelPtr),
     Ticket([u64; 3]),
 }
 
@@ -198,7 +201,7 @@ fn tokens() -> &'static Mutex<HashMap<RawFd, TokenEntry>> {
 fn alloc_token(entry: TokenEntry) -> io::Result<OwnedFd> {
     let mut fds = [-1 as c_int; 2];
     if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-        if let TokenEntry::Channel(ch) = entry {
+        if let TokenEntry::Channel(ch) | TokenEntry::AttachedChannel(ch) = entry {
             unsafe { cubit_channel_close(ch.0) };
         }
         return Err(io::Error::last_os_error());
@@ -236,6 +239,51 @@ fn take_token(fd: OwnedFd) -> Result<TokenEntry, OwnedFd> {
     }
 }
 
+/// Weakly invoked by compat/ipc/TransportHandle.cpp when Rust hands a
+/// `LadybirdIPCTransportHandle` back to C++ (`transport_handle_from_ffi`).
+/// Returns 1 if `fd` was a channel token (`*channel_out` populated), 2 if it
+/// was a ticket token (`ticket_out[0..3]` populated), or 0 if not a token.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cubit_port_rust_token_take(
+    fd: c_int,
+    channel_out: *mut *mut CubitChannel,
+    ticket_out: *mut u64,
+) -> c_int {
+    if fd < 0 || TOKEN_COUNT.load(Ordering::Acquire) == 0 {
+        return 0;
+    }
+    let Some(table) = TOKENS.get() else {
+        return 0;
+    };
+    let removed = {
+        let mut map = lock(table);
+        let entry = map.remove(&fd);
+        if entry.is_some() {
+            TOKEN_COUNT.fetch_sub(1, Ordering::Release);
+        }
+        entry
+    };
+    match removed {
+        Some(TokenEntry::Channel(ch) | TokenEntry::AttachedChannel(ch)) => {
+            if !channel_out.is_null() {
+                unsafe { *channel_out = ch.0 };
+            }
+            1
+        }
+        Some(TokenEntry::Ticket(words)) => {
+            if !ticket_out.is_null() {
+                unsafe {
+                    *ticket_out.add(0) = words[0];
+                    *ticket_out.add(1) = words[1];
+                    *ticket_out.add(2) = words[2];
+                }
+            }
+            2
+        }
+        None => 0,
+    }
+}
+
 /// Weakly invoked by compat/cubit/shared-memory.cpp's `__wrap_close` so a
 /// dropped Rust `OwnedFd` holding an unconsumed channel/ticket token never
 /// leaks its `cubit_channel*`.
@@ -255,8 +303,29 @@ pub extern "C" fn cubit_port_rust_token_close(fd: c_int) {
         }
         entry
     };
-    if let Some(TokenEntry::Channel(ch)) = removed {
+    if let Some(TokenEntry::Channel(ch) | TokenEntry::AttachedChannel(ch)) = removed {
         unsafe { cubit_channel_close(ch.0) };
+    }
+}
+
+/// Allocates a Rust token fd wrapping a `cubit_channel*` for `TransportHandle::hand_over_to_rust`.
+#[unsafe(no_mangle)]
+pub extern "C" fn cubit_port_rust_token_alloc_channel(channel: *mut CubitChannel) -> c_int {
+    if channel.is_null() {
+        return -1;
+    }
+    match alloc_token(TokenEntry::Channel(ChannelPtr(channel))) {
+        Ok(fd) => fd.into_raw_fd(),
+        Err(_) => -1,
+    }
+}
+
+/// Allocates a Rust token fd wrapping a 3-word channel ticket for `TransportHandle::hand_over_to_rust`.
+#[unsafe(no_mangle)]
+pub extern "C" fn cubit_port_rust_token_alloc_ticket(w0: u64, w1: u64, w2: u64) -> c_int {
+    match alloc_token(TokenEntry::Ticket([w0, w1, w2])) {
+        Ok(fd) => fd.into_raw_fd(),
+        Err(_) => -1,
     }
 }
 
@@ -889,7 +958,9 @@ impl Shared {
             });
             index += frame_size;
         }
-        if index > 0 {
+        if index == unprocessed.len() {
+            unprocessed.clear();
+        } else if index > 0 {
             unprocessed.drain(..index);
         }
         if ended {
@@ -956,6 +1027,16 @@ pub struct TransportSocket {
 
 impl TransportSocket {
     /// Takes over this process's CuBit launch channel (<cubit/channels.h> cubit_channel_launcher).
+    pub fn take_launch_channel_token() -> io::Result<OwnedFd> {
+        let mut end: *mut CubitChannel = std::ptr::null_mut();
+        let deadline = unsafe { cubit_channel_now() }.saturating_add(LAUNCH_DEADLINE_MS);
+        let status = unsafe { cubit_channel_launcher(&raw mut end, deadline) };
+        if status != 0 || end.is_null() {
+            return Err(channel_error(status as c_long));
+        }
+        alloc_token(TokenEntry::AttachedChannel(ChannelPtr(end)))
+    }
+
     pub fn take_launch_channel() -> io::Result<Self> {
         let mut end: *mut CubitChannel = std::ptr::null_mut();
         let deadline = unsafe { cubit_channel_now() }.saturating_add(LAUNCH_DEADLINE_MS);
@@ -1041,6 +1122,9 @@ impl TransportSocket {
             unprocessed_attachments: _,
         } = handle;
         match take_token(socket) {
+            Ok(TokenEntry::AttachedChannel(ch)) => {
+                Self::adopt_channel(ch.0, unprocessed_bytes, read_notification_pipe)
+            }
             Ok(TokenEntry::Channel(ch)) => {
                 let status = unsafe { cubit_channel_attach(ch.0) };
                 if status != 0 {
@@ -1063,11 +1147,6 @@ impl TransportSocket {
         }
     }
 
-    pub fn post_message(&self, bytes: Vec<u8>, attachments: Vec<Attachment>) -> io::Result<()> {
-        crate::validate_message_size(bytes.len(), attachments.len())?;
-        self.post_message_with_any_number_of_attachments(OutgoingPayload::Owned(bytes), attachments)
-    }
-
     pub fn post_message_with_any_number_of_attachments(
         &self,
         payload: OutgoingPayload<'_>,
@@ -1088,7 +1167,7 @@ impl TransportSocket {
         for attachment in attachments {
             let fd = attachment.into_fd()?;
             let record = match take_token(fd) {
-                Ok(TokenEntry::Channel(ch)) => {
+                Ok(TokenEntry::Channel(ch) | TokenEntry::AttachedChannel(ch)) => {
                     let mut ticket = CubitChannelTicket::default();
                     let status = unsafe { cubit_channel_export(ch.0, self.shared.end.0, &raw mut ticket) };
                     let words = if status == CUBIT_CHANNEL_INVALID {
@@ -1210,8 +1289,17 @@ impl TransportSocket {
             head.extend_from_slice(&record);
         }
 
-        self.shared.write_all_locked(&head)?;
-        self.shared.write_all_locked(bytes)
+        const INLINE_COALESCE_BYTES: usize = 4096;
+        let total = head.len() + bytes.len();
+        if total <= INLINE_COALESCE_BYTES {
+            let mut inline_frame = [0u8; INLINE_COALESCE_BYTES];
+            inline_frame[..head.len()].copy_from_slice(&head);
+            inline_frame[head.len()..total].copy_from_slice(bytes);
+            self.shared.write_all_locked(&inline_frame[..total])
+        } else {
+            self.shared.write_all_locked(&head)?;
+            self.shared.write_all_locked(bytes)
+        }
     }
 
     pub fn pending_message_count(&self) -> usize {
@@ -1232,8 +1320,24 @@ impl TransportSocket {
         self.shared.inbox.take_incoming()
     }
 
-    pub fn wait_until_readable(&self, deadline: Option<MonotonicDeadline>) {
+    pub fn wait_until_readable(&self, deadline: Option<MonotonicTime>) {
         self.shared.inbox.wait_until_readable(deadline);
+    }
+
+    pub(crate) fn take_first_incoming_matching(
+        &self,
+        matches: impl FnMut(&[u8]) -> bool,
+        deadline: Option<MonotonicTime>,
+    ) -> Result<ReceivedMessage, crate::response_router::WaitError> {
+        self.shared.inbox.take_first_matching(matches, deadline)
+    }
+
+    pub(crate) fn has_incoming_messages(&self) -> bool {
+        self.shared.inbox.has_messages()
+    }
+
+    pub(crate) fn has_incoming_waiters(&self) -> bool {
+        self.shared.inbox.has_waiters()
     }
 
     pub fn interrupt_wait_until_readable(&self) {
@@ -1257,6 +1361,10 @@ impl TransportSocket {
 
     pub fn set_arrival_listener(&self, listener: ArrivalListener) {
         self.shared.inbox.set_arrival_listener(listener);
+    }
+
+    pub(crate) fn set_response_router(&self, response_router: Arc<crate::response_router::ResponseRouter>) {
+        self.shared.inbox.set_response_router(response_router);
     }
 
     pub fn set_incoming_message_observer(

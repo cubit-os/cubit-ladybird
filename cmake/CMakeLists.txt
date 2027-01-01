@@ -23,7 +23,7 @@ set(CUBIT_LADYBIRD_VARIANT "" CACHE STRING "cubit (the CuBit libc) or linux-musl
 if (NOT CUBIT_LADYBIRD_VARIANT MATCHES "^(cubit|linux-musl)$")
     message(FATAL_ERROR "CUBIT_LADYBIRD_VARIANT must be cubit or linux-musl (got '${CUBIT_LADYBIRD_VARIANT}')")
 endif()
-set(mirrored_top_level_sha256 a140f7dcf35b4c8c096a3db26461df261898103ecddd613285efe1aff0a28c98)
+set(mirrored_top_level_sha256 5a9ba66224f37fbd9256e4cfbe99e3d6926d8d7956df3d337c7187da64a218bf)
 file(SHA256 "${LADYBIRD_SOURCE_DIR}/CMakeLists.txt" upstream_top_level_sha256)
 if (NOT upstream_top_level_sha256 STREQUAL mirrored_top_level_sha256)
     message(FATAL_ERROR "Ladybird's top-level CMakeLists.txt is not the one cmake/CMakeLists.txt mirrors "
@@ -96,7 +96,7 @@ include(compile_options)
 add_compile_options(-Wno-error=missing-field-initializers)
 # On CuBit (static builds, no dlopen of .so), LibMediaCodecs links the static
 # FFmpeg archives directly rather than probing for libavcodec-ladybird.so.
-set(mirrored_check_deps_sha256 710dd82b59b904af5e1466f74671e2076659a29aeae1c5faf8a12fbbf5504573)
+set(mirrored_check_deps_sha256 d2bfdfd0516dcdaf1ab7cfeefab2c3fa770b4348ff658e5fe30c1dc6505a88a4)
 file(SHA256 "${LADYBIRD_SOURCE_DIR}/Meta/CMake/check_for_dependencies.cmake" upstream_check_deps_sha256)
 if (NOT upstream_check_deps_sha256 STREQUAL mirrored_check_deps_sha256)
     message(FATAL_ERROR "Ladybird's Meta/CMake/check_for_dependencies.cmake changed (sha256 ${upstream_check_deps_sha256}, "
@@ -144,38 +144,54 @@ include_directories(${CMAKE_BINARY_DIR}/Libraries)
 include_directories(${CMAKE_BINARY_DIR}/Services)
 
 include(lagom_install)
-if (CUBIT_LADYBIRD_VARIANT STREQUAL "cubit")
-    # Shadow Meta/CMake/rust_crate.cmake (SHA-256 guarded) so Cargo reads
-    # manifests from CUBIT_RUST_WORKSPACE_DIR (staged by cubit-overlay.cmake)
-    # while leaving Ladybird's own checkout 100% unmodified.
-    set(mirrored_rust_crate_sha256 6aba614573ccd75a8d6ef5c8899daa8069419e3716df6d75ddb17f2219f3465b)
-    file(SHA256 "${LADYBIRD_SOURCE_DIR}/Meta/CMake/rust_crate.cmake" upstream_rust_crate_sha256)
-    if (NOT upstream_rust_crate_sha256 STREQUAL mirrored_rust_crate_sha256)
-        message(FATAL_ERROR "Ladybird's Meta/CMake/rust_crate.cmake changed (sha256 ${upstream_rust_crate_sha256}, "
-            "mirrored ${mirrored_rust_crate_sha256}): review Rust overlay wiring in cmake/CMakeLists.txt.")
-    endif()
-    file(READ "${LADYBIRD_SOURCE_DIR}/Meta/CMake/rust_crate.cmake" _rust_crate_text)
-    string(REPLACE
-        "\${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
-        "${LADYBIRD_SOURCE_DIR}/Meta/CMake"
-        _rust_crate_text "${_rust_crate_text}")
-    string(REPLACE
-        "set(manifest_path \"\${CMAKE_CURRENT_SOURCE_DIR}/\${ARG_MANIFEST_PATH}\")"
-        "set(manifest_path \"\${CMAKE_CURRENT_SOURCE_DIR}/\${ARG_MANIFEST_PATH}\")\n    if (DEFINED CUBIT_RUST_WORKSPACE_DIR AND NOT \"\${CUBIT_RUST_WORKSPACE_DIR}\" STREQUAL \"\")\n        file(RELATIVE_PATH _cubit_manifest_rel \"\${LADYBIRD_SOURCE_DIR}\" \"\${manifest_path}\")\n        if (NOT _cubit_manifest_rel MATCHES \"^\\\\.\\\\.\")\n            set(manifest_path \"\${CUBIT_RUST_WORKSPACE_DIR}/\${_cubit_manifest_rel}\")\n        endif()\n    endif()"
-        _rust_crate_text "${_rust_crate_text}")
-    file(WRITE "${CMAKE_BINARY_DIR}/cubit-cmake/rust_crate.cmake" "${_rust_crate_text}")
+# Shadow Meta/CMake/rust_crate.cmake (SHA-256 guarded) so:
+# - On CuBit builds, Cargo reads manifests from CUBIT_RUST_WORKSPACE_DIR
+#   (staged by cubit-overlay.cmake) while leaving Ladybird's checkout unmodified.
+# - On both CuBit and linux-musl builds, host-executed Rust build tools
+#   (build_rust_binary, e.g. ua_stylesheet_compiler) link with musl-rust-linker
+#   (static Linux musl + libgcc_eh) so they run on the build host.
+set(mirrored_rust_crate_sha256 898e2030c4505069ff4e81d7304ab36e1c52b672d2a019fb644d6ef9589f130a)
+file(SHA256 "${LADYBIRD_SOURCE_DIR}/Meta/CMake/rust_crate.cmake" upstream_rust_crate_sha256)
+if (NOT upstream_rust_crate_sha256 STREQUAL mirrored_rust_crate_sha256)
+    message(FATAL_ERROR "Ladybird's Meta/CMake/rust_crate.cmake changed (sha256 ${upstream_rust_crate_sha256}, "
+        "mirrored ${mirrored_rust_crate_sha256}): review Rust overlay wiring in cmake/CMakeLists.txt.")
 endif()
+file(READ "${LADYBIRD_SOURCE_DIR}/Meta/CMake/rust_crate.cmake" _rust_crate_text)
+string(REPLACE
+    "\${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
+    "${LADYBIRD_SOURCE_DIR}/Meta/CMake"
+    _rust_crate_text "${_rust_crate_text}")
+string(REPLACE
+    "set(manifest_path \"\${CMAKE_CURRENT_SOURCE_DIR}/\${ARG_MANIFEST_PATH}\")"
+    "set(manifest_path \"\${CMAKE_CURRENT_SOURCE_DIR}/\${ARG_MANIFEST_PATH}\")\n    if (DEFINED CUBIT_RUST_WORKSPACE_DIR AND NOT \"\${CUBIT_RUST_WORKSPACE_DIR}\" STREQUAL \"\")\n        file(RELATIVE_PATH _cubit_manifest_rel \"\${LADYBIRD_SOURCE_DIR}\" \"\${manifest_path}\")\n        if (NOT _cubit_manifest_rel MATCHES \"^\\\\.\\\\.\")\n            set(manifest_path \"\${CUBIT_RUST_WORKSPACE_DIR}/\${_cubit_manifest_rel}\")\n        endif()\n    endif()"
+    _rust_crate_text "${_rust_crate_text}")
+string(REPLACE
+    "    set(cargo_env\n        \"CC_\${target_underscore}=\${CMAKE_C_COMPILER}\"\n        \"CXX_\${target_underscore}=\${CMAKE_CXX_COMPILER}\"\n        \"CARGO_BUILD_RUSTC=\${RUST_RUSTC}\"\n    )"
+    "    if (ARG_BINARY)\n        set(_cubit_rust_cc \"${CMAKE_CURRENT_SOURCE_DIR}/../toolchain/musl-cc\")\n        set(_cubit_rust_cxx \"${CMAKE_CURRENT_SOURCE_DIR}/../toolchain/musl-c++\")\n        set(_cubit_rust_linker \"${CMAKE_CURRENT_SOURCE_DIR}/../toolchain/musl-rust-linker\")\n    else()\n        set(_cubit_rust_cc \"\${CMAKE_C_COMPILER}\")\n        set(_cubit_rust_cxx \"\${CMAKE_CXX_COMPILER}\")\n        set(_cubit_rust_linker \"\${CMAKE_C_COMPILER}\")\n    endif()\n    set(cargo_env\n        \"CC_\${target_underscore}=\${_cubit_rust_cc}\"\n        \"CXX_\${target_underscore}=\${_cubit_rust_cxx}\"\n        \"CARGO_BUILD_RUSTC=\${RUST_RUSTC}\"\n    )"
+    _rust_crate_text "${_rust_crate_text}")
+string(REPLACE
+    "            \"CARGO_TARGET_\${target_upper}_LINKER=\${CMAKE_C_COMPILER}\""
+    "            \"CARGO_TARGET_\${target_upper}_LINKER=\${_cubit_rust_linker}\""
+    _rust_crate_text "${_rust_crate_text}")
+file(WRITE "${CMAKE_BINARY_DIR}/cubit-cmake/rust_crate.cmake" "${_rust_crate_text}")
 include(rust_crate)
+if (LINUX AND HAS_FONTCONFIG AND ENABLE_GUI_TARGETS)
+    include(noto_emoji)
+endif()
 # With -DENABLE_JS_JIT=OFF, upstream's libjs_rust has a JIT-only helper
 # (clear_call_caches) that warns on dead_code. Dropping -Dwarnings keeps
 # dead_code at warn (so #[expect(dead_code)] in libweb_rust stays fulfilled)
 # without failing the build.
 string(REPLACE "-Dwarnings " "" RUSTC_TARGET_FLAGS "${RUSTC_TARGET_FLAGS}")
 string(REPLACE "-Dwarnings" "" RUSTC_TARGET_FLAGS "${RUSTC_TARGET_FLAGS}")
+string(REPLACE "-Dwarnings " "" RUSTC_BINARY_TARGET_FLAGS "${RUSTC_BINARY_TARGET_FLAGS}")
+string(REPLACE "-Dwarnings" "" RUSTC_BINARY_TARGET_FLAGS "${RUSTC_BINARY_TARGET_FLAGS}")
+set(RUSTC_BINARY_TARGET_FLAGS "${RUSTC_BINARY_TARGET_FLAGS} -Clink-self-contained=no")
 # On CuBit, run Tokio/mio on mio's built-in POSIX poll(2) selector and
 # self-pipe waker rather than duplicating Linux epoll/eventfd in CuBit libc.
 if (CUBIT_LADYBIRD_VARIANT STREQUAL "cubit")
     set(RUSTC_TARGET_FLAGS "${RUSTC_TARGET_FLAGS} --cfg mio_unsupported_force_poll_poll --cfg mio_unsupported_force_waker_pipe")
+    set(RUSTC_BINARY_TARGET_FLAGS "${RUSTC_BINARY_TARGET_FLAGS} --cfg mio_unsupported_force_poll_poll --cfg mio_unsupported_force_waker_pipe")
 endif()
 include(licenses)
 include(targets)
@@ -216,13 +232,13 @@ endif()
 # Mirror Ladybird's Services/CMakeLists.txt without CameraServer (which requires
 # PipeWire on Linux; CuBit has no PipeWire daemon). Guarded by SHA-256 so any
 # new upstream helper triggers a deliberate review.
-set(mirrored_services_sha256 a381bdef5b613088ec96932953729a96ac1125cf65eecf29863e92aa67e24855)
+set(mirrored_services_sha256 6fb8e0eca9cecdb6eb8ed9653a42fcd2786e07d8cfd287221b8aa76eff5c53e7)
 file(SHA256 "${LADYBIRD_SOURCE_DIR}/Services/CMakeLists.txt" upstream_services_sha256)
 if (NOT upstream_services_sha256 STREQUAL mirrored_services_sha256)
     message(FATAL_ERROR "Ladybird's Services/CMakeLists.txt changed (sha256 ${upstream_services_sha256}, "
         "mirrored ${mirrored_services_sha256}): update the Services list in cmake/CMakeLists.txt.")
 endif()
-list(REMOVE_ITEM ladybird_helper_processes CameraServer)
+list(REMOVE_ITEM ladybird_helper_processes CameraServer CrashSymbolizer)
 foreach (service IN ITEMS AudioServer Compositor Hub ImageDecoder MediaServer
         RequestServer SystemProbe VideoDecoderServer WebContent WebDriver WebRTCClient)
     add_subdirectory("${LADYBIRD_SOURCE_DIR}/Services/${service}" "Services/${service}")
@@ -245,8 +261,10 @@ set_target_properties(${ladybird_helper_processes} PROPERTIES
 
 # Where musl's headers differ from glibc's: glibc's <sys/ioctl.h> brings in
 # the kernel's <asm/ioctl.h> (_IOC_TYPEMASK ...), which LibSandbox's seccomp
-# filter uses; musl's does not.
+# filter uses; musl's does not. Similarly glibc's <unistd.h> provides
+# TEMP_FAILURE_RETRY, which LibCore/Zygote.cpp uses; musl's does not.
 target_compile_options(LibSandbox PRIVATE -include asm/ioctl.h)
+target_compile_options(LibCore PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/../compat/musl-compat.h")
 
 # Upstream Ladybird 2026.50+ handles musl's TIOCGWINSZ and pwritev2 directly in
 # Libraries/LibSandbox/Seccomp.cpp, so twin-seccomp.cmake is no longer needed.
@@ -264,7 +282,7 @@ target_compile_options(LibSandbox PRIVATE -include asm/ioctl.h)
 #   CUBIT_SANDBOX_* definition below picks its entry point) instead of
 #   upstream's Linux one (Landlock, seccomp). Never SandboxUnimplemented.cpp.
 set(cubit_source_swaps
-    "compositorservice|Services/Compositor/VSyncScheduler.cpp|8117b576bf0781c2156214f28ba52af341e21b6cd40483361a2064386b2b76ed|compositor/VSyncSchedulerCuBit.cpp"
+    "compositorservice|Services/Compositor/VSyncScheduler.cpp|831cb2ff89245279b0c5c0cf8970ae53f3ef21838571f26a994ec8284f4209e4|compositor/VSyncSchedulerCuBit.cpp"
     "RequestServer|Services/RequestServer/SandboxLinux.cpp|946613f8b87828e675bb38235c3990fdef1803ed163716f3b640a7e080d4f269|compat/sandbox/SandboxCuBit.cpp"
     "WebContent|Services/RendererSandboxLinux.cpp|16dcdab0c7ccd36020e4011e5c098f5d984354620b0b23e49cf9c27bab84c4ed|compat/sandbox/SandboxCuBit.cpp"
     "ImageDecoder|Services/ImageDecoder/SandboxLinux.cpp|b949297fa6e67bba8064428741a08b06451e3784139c5caaa315f82192f07eb1|compat/sandbox/SandboxCuBit.cpp"
@@ -272,7 +290,7 @@ set(cubit_source_swaps
     "MediaServer|Services/MediaServer/SandboxLinux.cpp|433511dc8307d1e0a35de2a11f8b1467b0117e41c5dd7f3dc981b1246045d1ee|compat/sandbox/SandboxCuBit.cpp"
     "AudioServer|Services/AudioServer/SandboxLinux.cpp|9e1d011f1683ea4d49ca402f130c4da43fe9140a7242596fb687c9679cfcff95|compat/sandbox/SandboxCuBit.cpp"
     "VideoDecoderServer|Services/VideoDecoderServer/SandboxLinux.cpp|e1a5ad0dce9eaaaa0879a601aa058848a95e5100d4044b7a34d76b1165657e07|compat/sandbox/SandboxCuBit.cpp"
-    "audioserverservice|Services/AudioServer/PlatformAudio.cpp|2572bcda1953b1de105bb2d41e731e54159812c20fa8f80e9911cad27e727dde|compat/audioserver/PlatformAudioCuBit.cpp")
+    "audioserverservice|Services/AudioServer/PlatformAudio.cpp|ba54cd196ad6ca66984ecc4aaff970013a153355bf31b96d2e5185dae2f95e41|compat/audioserver/PlatformAudioCuBit.cpp")
 foreach (swap IN LISTS cubit_source_swaps)
     string(REPLACE "|" ";" swap "${swap}")
     list(GET swap 0 swap_target)

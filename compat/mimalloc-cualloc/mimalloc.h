@@ -83,11 +83,21 @@ static inline mi_heap_t* mi_heap_new(void)
 {
     return (mi_heap_t*)malloc(sizeof(mi_heap_t));
 }
+static inline void mi_heap_delete(mi_heap_t* heap)
+{
+    if (!heap || heap == cubit_mi_process_heap())
+        return;
+    if (*cubit_mi_thread_default() == heap)
+        *cubit_mi_thread_default() = NULL;
+    free(heap);
+}
 static inline void* mi_heap_malloc(mi_heap_t* heap, size_t size) { (void)heap; return malloc(size); }
+static inline void* mi_heap_zalloc(mi_heap_t* heap, size_t size) { (void)heap; return calloc(1, size); }
 static inline void* mi_heap_realloc(mi_heap_t* heap, void* pointer, size_t size) { (void)heap; return realloc(pointer, size); }
 static inline void* mi_heap_malloc_aligned(mi_heap_t* heap, size_t size, size_t alignment) { (void)heap; return mi_malloc_aligned(size, alignment); }
 static inline void mi_heap_collect(mi_heap_t* heap, bool force) { (void)heap; (void)force; }
 static inline void mi_collect(bool force) { (void)force; }
+static inline void mi_thread_reseed_heaps(void) { }
 static inline void mi_option_set(mi_option_t option, long value) { (void)option; (void)value; }
 static inline void mi_option_set_default(mi_option_t option, long value) { (void)option; (void)value; }
 

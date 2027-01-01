@@ -678,19 +678,30 @@ bool BrowserCore::copy_frame(cb_tab id, u32* destination, int pitch_bytes, Gfx::
     }
     auto background = tab.background.value() & RGB_MASK;
     auto pitch = static_cast<size_t>(pitch_bytes) / BYTES_PER_PIXEL;
-    for (int y = region.top(); y < region.bottom(); ++y) {
-        auto* row = destination + static_cast<size_t>(y) * pitch;
-        int x = region.left();
-        if (bitmap && y < painted.height()) {
-            auto end = min(region.right(), painted.width());
-            if (end > x) {
-                static_assert(sizeof(*bitmap->scanline(y)) == BYTES_PER_PIXEL);
-                memcpy(row + x, bitmap->scanline(y) + x, static_cast<size_t>(end - x) * BYTES_PER_PIXEL);
-                x = end;
+    if (bitmap
+        && region.left() == 0
+        && region.right() == area.width()
+        && region.right() == painted.width()
+        && region.bottom() <= painted.height()
+        && static_cast<size_t>(bitmap->pitch()) == static_cast<size_t>(pitch_bytes)) {
+        memcpy(destination + static_cast<size_t>(region.top()) * pitch,
+            bitmap->scanline(region.top()),
+            static_cast<size_t>(region.height()) * static_cast<size_t>(pitch_bytes));
+    } else {
+        for (int y = region.top(); y < region.bottom(); ++y) {
+            auto* row = destination + static_cast<size_t>(y) * pitch;
+            int x = region.left();
+            if (bitmap && y < painted.height()) {
+                auto end = min(region.right(), painted.width());
+                if (end > x) {
+                    static_assert(sizeof(*bitmap->scanline(y)) == BYTES_PER_PIXEL);
+                    memcpy(row + x, bitmap->scanline(y) + x, static_cast<size_t>(end - x) * BYTES_PER_PIXEL);
+                    x = end;
+                }
             }
+            for (; x < region.right(); ++x)
+                row[x] = background;
         }
-        for (; x < region.right(); ++x)
-            row[x] = background;
     }
     tab.last_copy_pixels += static_cast<u64>(region.width()) * static_cast<u64>(region.height());
     tab.area_pixels = static_cast<u64>(area.width()) * static_cast<u64>(area.height());

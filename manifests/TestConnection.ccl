@@ -8,7 +8,7 @@
 (type Ladybird_Parameters (record (icu_data String) (certificate String) (install_root String) (profile String) (time_zone String)))
 (Executable_Manifest
   identity => "org.ladybird.testconnection"
-  version => "2026.50.2"
+  version => "2026.52.0"
   requests => [(service "filesystem" "filesystem") (service "logstore" "logstore")]
   optional => ["logstore"]
   outlets => [

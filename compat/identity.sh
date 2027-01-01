@@ -21,6 +21,7 @@ mkdir -p "$out"
 make -C "$repo/kernel" ccl-manifest >/dev/null
 # identity_of MANIFEST: the parameter signature's identity bytes it declares.
 identity_of() {
+    rm -f "$out/startup.h"
     "$repo/userspace/ccl/build/manifest/ccl-manifest" \
         "$repo/userspace/ccl/catalogs/native-runtime-services.ccl" "$1" \
         --schema "$repo/userspace/ccl/interfaces/executable-manifest.ccl" \

@@ -16,6 +16,7 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/Error.h>
+#include <AK/Function.h>
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
@@ -26,6 +27,7 @@
 #include <LibIPC/Forward.h>
 
 struct cubit_channel;
+struct LadybirdIPCTransportHandle;
 
 namespace IPC {
 
@@ -45,9 +47,14 @@ public:
     // The far end of a channel, still in this process (taken over).
     explicit TransportHandle(cubit_channel* remote_end);
     TransportHandle(cubit_channel* remote_end, ByteBuffer unprocessed_bytes, Vector<Attachment> unprocessed_attachments);
+    TransportHandle(File, ByteBuffer unprocessed_bytes, Vector<Attachment> unprocessed_attachments);
     explicit TransportHandle(ChannelTicket);
 
     ErrorOr<NonnullOwnPtr<Transport>> create_transport() const;
+
+    // Gives what the handle owns to Rust: the callback takes ownership of it, and copies what it reads through the
+    // structure before it returns. See TransportHandleFFI.h.
+    ErrorOr<void> hand_over_to_rust(Function<void(LadybirdIPCTransportHandle)> const&) const;
 
     // Both ends of a new channel, for a process that connects two others without touching the channel itself.
     static ErrorOr<TransportHandlePair> create_pair();

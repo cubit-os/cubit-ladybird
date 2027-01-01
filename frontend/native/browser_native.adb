@@ -9,6 +9,8 @@ with Interfaces.C;
 with CuBit.Console_Route;
 with CuBit.Desktop_Protocol;
 with CuBit.Monotonic;
+with CuBit.Service_Publications;
+with Display_Timing_Publication;
 with CuBit.Keys;
 with CuBit.UI; use CuBit.UI;
 with CuBit.UI.App;
@@ -358,6 +360,32 @@ package body Browser_Native is
 
    Open_Outcome : CuBit.UI.App.Open_Result;
 
+   --  Real display refresh rate from Desktop's display-timing publication
+   --  (fallback 60 Hz if unavailable or not yet published).
+   function Display_Frames_Per_Second return Float is
+      use type System.Address;
+      Addr : constant System.Address :=
+        CuBit.Service_Publications.Address (CuBit.Service_Publications.Display_Timing);
+      Sample : Display_Timing_Publication.Sample;
+      Found  : Boolean := False;
+   begin
+      if Addr /= System.Null_Address then
+         declare
+            Page : Display_Timing_Publication.Page with Import, Address => Addr;
+         begin
+            Display_Timing_Publication.Read (Page, 0, Sample, Found);
+         end;
+         if Found and then Sample.Period_Us > 0 then
+            declare
+               Hz : constant Float := 1_000_000.0 / Float (Sample.Period_Us);
+            begin
+               return Float'Max (30.0, Float'Min (240.0, Hz));
+            end;
+         end if;
+      end if;
+      return 60.0;
+   end Display_Frames_Per_Second;
+
    procedure Run is
    begin
       CuBit.Console_Route.Route_Named ("logstore");
@@ -384,7 +412,8 @@ package body Browser_Native is
          --  name (Browser_Core's platform default).
          (Hub_Path => HUB'Unchecked_Access, Theme_Path => null, Latency_Log => null,
           Data_Directory => null, Dark => False,
-          Frames_Per_Second => 60.0, Wake => Wake'Unrestricted_Access, Wake_Context => System.Null_Address,
+          Frames_Per_Second => Display_Frames_Per_Second,
+          Wake => Wake'Unrestricted_Access, Wake_Context => System.Null_Address,
           Write_Clipboard => Write_Clipboard'Unrestricted_Access, Read_Clipboard => Read_Clipboard'Unrestricted_Access),
          --  The first tab: its parameters' start_url, checked by the core
          --  ("": about:blank).
