@@ -62,7 +62,7 @@ struct Tab {
     cb_cursor cursor { CB_CURSOR_DEFAULT };
     Gfx::IntSize viewport;
     // The last context menu's link, for "open in a new tab" (core thread).
-    Optional<Web::HTML::PreparedNavigationDescriptor> context_link;
+    Optional<URL::URL> context_link;
 };
 
 class BrowserCore {

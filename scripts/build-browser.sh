@@ -103,11 +103,11 @@ cmake -S "$port/cmake" -B "$build" -G Ninja \
     -DVCPKG_OVERLAY_TRIPLETS="$port/vcpkg/triplets" \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_SHARED_LIBS=OFF \
     -DENABLE_JS_JIT=ON -DBUILD_TESTING=OFF \
+    -DENABLE_LADYBIRD_ALLOCATOR=OFF -DLADYBIRD_CARGO_REPLAY=OFF \
     -DLADYBIRD_ENABLE_CPPTRACE=OFF -DLADYBIRD_ENABLE_CCACHE=OFF \
     -DLADYBIRD_ENABLE_UPDATE_CHECK=OFF \
     -DENABLE_NETWORK_DOWNLOADS=OFF -DLADYBIRD_CACHE_DIR="$caches" \
-    -DCMAKE_EXE_LINKER_FLAGS="-L$port/vcpkg/ncurses-alias -L$installed/$triplet/lib ${compat_link[*]}" \
-    -Dmimalloc_DIR="$port/compat/mimalloc-cualloc"
+    -DCMAKE_EXE_LINKER_FLAGS="-L$port/vcpkg/ncurses-alias -L$installed/$triplet/lib ${compat_link[*]}"
 # Rust's std built from the toolchain's sources (build-js.sh).
 export RUSTC_BOOTSTRAP=1 CARGO_UNSTABLE_BUILD_STD=std,panic_abort
 # The main thread's stack, as Linux gives it (8 MiB; build-js.sh).

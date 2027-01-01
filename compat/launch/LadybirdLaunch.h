@@ -42,6 +42,8 @@
 #include <LibIPC/Forward.h>
 #include <sys/types.h>
 
+struct cubit_channel;
+
 namespace CuBitPort {
 
 struct PendingLaunch;
@@ -115,6 +117,13 @@ ErrorOr<LaunchedProgram> launch_program(
 // Core::Process::spawn launch's parameter value and places
 // (compat/launch/CoreLaunch.h).
 ErrorOr<void> prepare_launch(PendingLaunch&, LadybirdParameters const&, ReadonlySpan<DelegatedPlace> places = {});
+
+// For the port's spawn seam (compat/webview/Process.cpp): writes the 32-byte
+// startup handoff header on a freshly opened launch channel so
+// take_launch_transport() either adopts the launch channel directly or imports
+// an introduced startup ticket.
+ErrorOr<void> send_startup_direct(cubit_channel*);
+ErrorOr<void> send_startup_ticket(cubit_channel*, u64 const ticket[3]);
 
 // In a program started by launch_program: its end of the channel its
 // launcher made (once; the second call is an error).

@@ -308,11 +308,10 @@ static Optional<URL::URL> url_for_text(StringView text)
 {
     if (text.is_empty())
         return URL::URL::about("blank"_string);
-    Optional<WebView::SearchEngine> engine;
-    for (auto const& candidate : WebView::builtin_search_engines()) {
-        if (candidate.name == DEFAULT_SEARCH_ENGINE)
-            engine = candidate;
-    }
+    WebView::SearchEngine engine {
+        .name = MUST(String::from_utf8(DEFAULT_SEARCH_ENGINE)),
+        .query_url = "https://duckduckgo.com/?q=%s"_string,
+    };
     return WebView::sanitize_url(text, engine, WebView::AppendTLD::No);
 }
 
@@ -433,10 +432,10 @@ void BrowserCore::close_tab(cb_tab tab)
 void BrowserCore::open_context_link(cb_tab tab)
 {
     post([this, tab](HubLink& hub) {
-        Optional<Web::HTML::PreparedNavigationDescriptor> link;
+        Optional<URL::URL> link;
         with_tab(tab, [&](Tab& entry) { link = entry.context_link; });
         if (link.has_value())
-            hub.async_view_open_navigation_in_new_tab(tab, *link, Web::HTML::ActivateTab::Yes);
+            hub.async_view_open_url_in_new_tab(tab, *link, Web::HTML::ActivateTab::Yes);
     });
 }
 
@@ -447,17 +446,7 @@ void BrowserCore::answer_dialog(cb_tab tab, bool accepted, StringView response)
         auto kind = m_dialogs.take(tab);
         if (!kind.has_value())
             return;
-        switch (*kind) {
-        case CB_DIALOG_ALERT:
-            hub.async_view_alert_closed(tab);
-            break;
-        case CB_DIALOG_CONFIRM:
-            hub.async_view_confirm_closed(tab, accepted);
-            break;
-        case CB_DIALOG_PROMPT:
-            hub.async_view_prompt_closed(tab, accepted ? Optional<Utf16String> { answer } : Optional<Utf16String> {});
-            break;
-        }
+        hub.answer_dialog(tab, accepted, answer);
     });
 }
 
@@ -881,7 +870,12 @@ void cubit_browser_commit_text(cb_tab tab, char const* text, uint32_t text_bytes
 
 void cubit_browser_copy_selection(cb_tab tab)
 {
-    BrowserCore::the().post([tab](auto& hub) { hub.async_view_request_selected_text(tab, tab); });
+    BrowserCore::the().post([tab](auto& hub) {
+        hub.async_view_request_selected_text(tab, [](IPC::ReplyOr<ByteString> reply) {
+            if (!reply.is_error() && !reply.value().is_empty())
+                BrowserCore::the().notify(CB_NOTICE_CLIPBOARD_WRITE, CB_NO_TAB, reply.value().view());
+        });
+    });
 }
 
 void cubit_browser_cut_selection(cb_tab tab)

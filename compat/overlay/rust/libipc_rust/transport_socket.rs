@@ -20,13 +20,13 @@
 
 #![allow(unsafe_code)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::{c_int, c_long, c_uint, c_void};
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use ak::time::MonotonicTime;
@@ -130,6 +130,10 @@ unsafe extern "C" {
     fn cubit_port_memory_adopt(base: *mut c_void, size: usize, grant: u64, read_only: c_int) -> c_int;
     fn cubit_port_memory_snapshot(fd: c_int) -> c_int;
     fn cubit_port_memory_clone(fd: c_int) -> c_int;
+    fn cubit_port_rust_token_alloc_channel(channel: *mut CubitChannel) -> c_int;
+    fn cubit_port_rust_token_alloc_attached_channel(channel: *mut CubitChannel) -> c_int;
+    fn cubit_port_rust_token_alloc_ticket(w0: u64, w1: u64, w2: u64) -> c_int;
+    fn cubit_port_rust_token_take(fd: c_int, channel_out: *mut *mut CubitChannel, ticket_out: *mut u64) -> c_int;
 }
 
 // ---- Wire constants (matching compat/ipc/TransportCuBit.cpp) ----
@@ -155,6 +159,8 @@ const PAGE_BYTES: usize = 4096;
 const SEND_WAIT_SLICE_MS: u64 = 100;
 const READ_CHUNK_BYTES: usize = 64 * 1024;
 const LAUNCH_DEADLINE_MS: u64 = 30_000;
+const STARTUP_MAGIC_DIRECT: u64 = 0x5249445449425543; // "CUBITDIR"
+const STARTUP_MAGIC_TICKET: u64 = 0x544B545449425543; // "CUBITTKT"
 const IMPORT_DEADLINE_MS: u64 = 10_000;
 const PIPE_MEETING_DEADLINE_MS: u64 = 30_000;
 const PIPE_CLOSE_CHECK_MS: c_int = 50;
@@ -183,7 +189,9 @@ struct ChannelPtr(*mut CubitChannel);
 unsafe impl Send for ChannelPtr {}
 unsafe impl Sync for ChannelPtr {}
 
-// ---- Token table mapping CuBit Channel / Ticket attachments onto OwnedFd ----
+// ---- Process-global token table mapping CuBit Channel / Ticket attachments onto OwnedFd ----
+// Backed by compat/cubit/shared-memory.cpp so all Rust staticlibs and C++ in a
+// process share one table (never duplicated per Rust staticlib).
 
 enum TokenEntry {
     Channel(ChannelPtr),
@@ -191,141 +199,37 @@ enum TokenEntry {
     Ticket([u64; 3]),
 }
 
-static TOKENS: OnceLock<Mutex<HashMap<RawFd, TokenEntry>>> = OnceLock::new();
-static TOKEN_COUNT: AtomicUsize = AtomicUsize::new(0);
-
-fn tokens() -> &'static Mutex<HashMap<RawFd, TokenEntry>> {
-    TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 fn alloc_token(entry: TokenEntry) -> io::Result<OwnedFd> {
-    let mut fds = [-1 as c_int; 2];
-    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-        if let TokenEntry::Channel(ch) | TokenEntry::AttachedChannel(ch) = entry {
-            unsafe { cubit_channel_close(ch.0) };
-        }
+    let fd = match entry {
+        TokenEntry::Channel(ch) => unsafe { cubit_port_rust_token_alloc_channel(ch.0) },
+        TokenEntry::AttachedChannel(ch) => unsafe { cubit_port_rust_token_alloc_attached_channel(ch.0) },
+        TokenEntry::Ticket(words) => unsafe { cubit_port_rust_token_alloc_ticket(words[0], words[1], words[2]) },
+    };
+    if fd < 0 {
         return Err(io::Error::last_os_error());
-    }
-    unsafe { libc::close(fds[1]) };
-    let fd = fds[0];
-    {
-        let mut map = lock(tokens());
-        map.insert(fd, entry);
-        TOKEN_COUNT.fetch_add(1, Ordering::Release);
     }
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
 fn take_token(fd: OwnedFd) -> Result<TokenEntry, OwnedFd> {
-    if TOKEN_COUNT.load(Ordering::Acquire) == 0 {
-        return Err(fd);
-    }
     let raw = fd.as_raw_fd();
-    let removed = {
-        let mut map = lock(tokens());
-        let entry = map.remove(&raw);
-        if entry.is_some() {
-            TOKEN_COUNT.fetch_sub(1, Ordering::Release);
-        }
-        entry
-    };
-    match removed {
-        Some(entry) => {
-            // Entry already removed from the map, so dropping `fd` simply closes the token pipe fd.
+    let mut channel: *mut CubitChannel = std::ptr::null_mut();
+    let mut words = [0u64; 3];
+    let kind = unsafe { cubit_port_rust_token_take(raw, &raw mut channel, words.as_mut_ptr()) };
+    match kind {
+        1 => {
             drop(fd);
-            Ok(entry)
+            Ok(TokenEntry::Channel(ChannelPtr(channel)))
         }
-        None => Err(fd),
-    }
-}
-
-/// Weakly invoked by compat/ipc/TransportHandle.cpp when Rust hands a
-/// `LadybirdIPCTransportHandle` back to C++ (`transport_handle_from_ffi`).
-/// Returns 1 if `fd` was a channel token (`*channel_out` populated), 2 if it
-/// was a ticket token (`ticket_out[0..3]` populated), or 0 if not a token.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn cubit_port_rust_token_take(
-    fd: c_int,
-    channel_out: *mut *mut CubitChannel,
-    ticket_out: *mut u64,
-) -> c_int {
-    if fd < 0 || TOKEN_COUNT.load(Ordering::Acquire) == 0 {
-        return 0;
-    }
-    let Some(table) = TOKENS.get() else {
-        return 0;
-    };
-    let removed = {
-        let mut map = lock(table);
-        let entry = map.remove(&fd);
-        if entry.is_some() {
-            TOKEN_COUNT.fetch_sub(1, Ordering::Release);
+        2 => {
+            drop(fd);
+            Ok(TokenEntry::Ticket(words))
         }
-        entry
-    };
-    match removed {
-        Some(TokenEntry::Channel(ch) | TokenEntry::AttachedChannel(ch)) => {
-            if !channel_out.is_null() {
-                unsafe { *channel_out = ch.0 };
-            }
-            1
+        3 => {
+            drop(fd);
+            Ok(TokenEntry::AttachedChannel(ChannelPtr(channel)))
         }
-        Some(TokenEntry::Ticket(words)) => {
-            if !ticket_out.is_null() {
-                unsafe {
-                    *ticket_out.add(0) = words[0];
-                    *ticket_out.add(1) = words[1];
-                    *ticket_out.add(2) = words[2];
-                }
-            }
-            2
-        }
-        None => 0,
-    }
-}
-
-/// Weakly invoked by compat/cubit/shared-memory.cpp's `__wrap_close` so a
-/// dropped Rust `OwnedFd` holding an unconsumed channel/ticket token never
-/// leaks its `cubit_channel*`.
-#[unsafe(no_mangle)]
-pub extern "C" fn cubit_port_rust_token_close(fd: c_int) {
-    if fd < 0 || TOKEN_COUNT.load(Ordering::Acquire) == 0 {
-        return;
-    }
-    let Some(table) = TOKENS.get() else {
-        return;
-    };
-    let removed = {
-        let mut map = lock(table);
-        let entry = map.remove(&fd);
-        if entry.is_some() {
-            TOKEN_COUNT.fetch_sub(1, Ordering::Release);
-        }
-        entry
-    };
-    if let Some(TokenEntry::Channel(ch) | TokenEntry::AttachedChannel(ch)) = removed {
-        unsafe { cubit_channel_close(ch.0) };
-    }
-}
-
-/// Allocates a Rust token fd wrapping a `cubit_channel*` for `TransportHandle::hand_over_to_rust`.
-#[unsafe(no_mangle)]
-pub extern "C" fn cubit_port_rust_token_alloc_channel(channel: *mut CubitChannel) -> c_int {
-    if channel.is_null() {
-        return -1;
-    }
-    match alloc_token(TokenEntry::Channel(ChannelPtr(channel))) {
-        Ok(fd) => fd.into_raw_fd(),
-        Err(_) => -1,
-    }
-}
-
-/// Allocates a Rust token fd wrapping a 3-word channel ticket for `TransportHandle::hand_over_to_rust`.
-#[unsafe(no_mangle)]
-pub extern "C" fn cubit_port_rust_token_alloc_ticket(w0: u64, w1: u64, w2: u64) -> c_int {
-    match alloc_token(TokenEntry::Ticket([w0, w1, w2])) {
-        Ok(fd) => fd.into_raw_fd(),
-        Err(_) => -1,
+        _ => Err(fd),
     }
 }
 
@@ -1026,24 +930,71 @@ pub struct TransportSocket {
 }
 
 impl TransportSocket {
-    /// Takes over this process's CuBit launch channel (<cubit/channels.h> cubit_channel_launcher).
-    pub fn take_launch_channel_token() -> io::Result<OwnedFd> {
+    fn take_launch_channel_raw() -> io::Result<*mut CubitChannel> {
         let mut end: *mut CubitChannel = std::ptr::null_mut();
         let deadline = unsafe { cubit_channel_now() }.saturating_add(LAUNCH_DEADLINE_MS);
         let status = unsafe { cubit_channel_launcher(&raw mut end, deadline) };
         if status != 0 || end.is_null() {
             return Err(channel_error(status as c_long));
         }
+
+        let mut raw_header = [0u8; 32];
+        let mut read_total = 0usize;
+        while read_total < raw_header.len() {
+            let got = unsafe {
+                cubit_channel_receive(
+                    end,
+                    raw_header.as_mut_ptr().add(read_total).cast(),
+                    raw_header.len() - read_total,
+                )
+            };
+            if got < 0 {
+                unsafe { cubit_channel_close(end) };
+                return Err(channel_error(got));
+            }
+            if got == 0 {
+                let waited = unsafe { cubit_channel_wait(end, CUBIT_CHANNEL_READABLE, deadline) };
+                if waited < 0 {
+                    unsafe { cubit_channel_close(end) };
+                    return Err(channel_error(waited as c_long));
+                }
+                continue;
+            }
+            read_total += got as usize;
+        }
+
+        let magic = u64::from_le_bytes(raw_header[0..8].try_into().unwrap());
+        if magic == STARTUP_MAGIC_DIRECT {
+            return Ok(end);
+        }
+        if magic == STARTUP_MAGIC_TICKET {
+            unsafe { cubit_channel_close(end) };
+            let words = [
+                u64::from_le_bytes(raw_header[8..16].try_into().unwrap()),
+                u64::from_le_bytes(raw_header[16..24].try_into().unwrap()),
+                u64::from_le_bytes(raw_header[24..32].try_into().unwrap()),
+            ];
+            let ticket = CubitChannelTicket { words };
+            let mut real_end: *mut CubitChannel = std::ptr::null_mut();
+            let import_deadline = unsafe { cubit_channel_now() }.saturating_add(LAUNCH_DEADLINE_MS);
+            let import_status = unsafe { cubit_channel_import(&raw const ticket, &raw mut real_end, import_deadline) };
+            if import_status != 0 || real_end.is_null() {
+                return Err(channel_error(import_status as c_long));
+            }
+            return Ok(real_end);
+        }
+        unsafe { cubit_channel_close(end) };
+        Err(io::Error::from_raw_os_error(libc::EPROTO))
+    }
+
+    /// Takes over this process's CuBit launch channel (<cubit/channels.h> cubit_channel_launcher).
+    pub fn take_launch_channel_token() -> io::Result<OwnedFd> {
+        let end = Self::take_launch_channel_raw()?;
         alloc_token(TokenEntry::AttachedChannel(ChannelPtr(end)))
     }
 
     pub fn take_launch_channel() -> io::Result<Self> {
-        let mut end: *mut CubitChannel = std::ptr::null_mut();
-        let deadline = unsafe { cubit_channel_now() }.saturating_add(LAUNCH_DEADLINE_MS);
-        let status = unsafe { cubit_channel_launcher(&raw mut end, deadline) };
-        if status != 0 || end.is_null() {
-            return Err(channel_error(status as c_long));
-        }
+        let end = Self::take_launch_channel_raw()?;
         Self::adopt_channel(end, Vec::new(), None)
     }
 
@@ -1308,6 +1259,8 @@ impl TransportSocket {
 
     pub fn flush(&self) {}
 
+    pub fn flush_until(&self, _deadline: Option<MonotonicTime>) {}
+
     pub fn is_open(&self) -> bool {
         self.shared.is_open.load(Ordering::Acquire) && !self.shared.peer_has_ended.load(Ordering::Acquire)
     }
@@ -1361,6 +1314,10 @@ impl TransportSocket {
 
     pub fn set_arrival_listener(&self, listener: ArrivalListener) {
         self.shared.inbox.set_arrival_listener(listener);
+    }
+
+    pub(crate) fn set_message_preparer(&self, preparer: crate::transport::MessagePreparer) {
+        self.shared.inbox.set_message_preparer(preparer);
     }
 
     pub(crate) fn set_response_router(&self, response_router: Arc<crate::response_router::ResponseRouter>) {

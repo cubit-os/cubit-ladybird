@@ -12,28 +12,28 @@
 # replacement); an attachment may be a channel end or a ticket as well as
 # a descriptor; a TransportHandle is a channel end; a helper's startup
 # transport is its launch channel (compat/launch).
-header Libraries/LibIPC/Forward.h 7d9b01b73aefb75c5d2db9f611c7be322ac5f98a3862a7d09bb6a0b8b4eba3ee LibIPC/Forward.h
-header Libraries/LibIPC/Transport.h 8496ba3158fbad5b83a51f09d0b7337838caf2b48f6b13035474426de1de32e5 LibIPC/Transport.h
+header Libraries/LibIPC/Forward.h 3e791cb1ca809251f924683493b98cfdbcfeacf5e018c7aa811b5b345f014a73 LibIPC/Forward.h
+header Libraries/LibIPC/Transport.h b1b74bbf7b55479435df636c646d8c26944f92042a5262e11e010944371ad130 LibIPC/Transport.h
 header Libraries/LibIPC/Attachment.h 06515ced3f2e19667c60d2fbd76c45a0fd884cc2a30d276ff224e8ad1f54b508 LibIPC/Attachment.h
-header Libraries/LibIPC/TransportHandle.h 92ac4af65cb297fffdec47064ebe380d37f1ed9e6d6d5f00f905d0e931146144 LibIPC/TransportHandle.h
-source LibIPC Libraries/LibIPC/Transport.cpp f45c283a8dfd93b0937837fa8bc9489114a03e0c742e9759dd80f9cfdf86a93c compat/ipc/TransportCuBit.cpp
+header Libraries/LibIPC/TransportHandle.h 0ccb12cb1589c32fd37b118567ba0492f725fdb102d8d63a6454ac024036235b LibIPC/TransportHandle.h
+source LibIPC Libraries/LibIPC/Transport.cpp f8cbf834ab4444b5fb6c9116a284e8d751969614f0ea3045aef52d9951e4927d compat/ipc/TransportCuBit.cpp
 source LibIPC Libraries/LibIPC/Attachment.cpp 22f42001d993025087e6195106bd002a6387af0f9d890fa3837bfa9081a4621c compat/ipc/Attachment.cpp
-source LibIPC Libraries/LibIPC/TransportHandle.cpp d3b271066eb81423493dc63a5f393a413ee5693dcfe2dafdc91e3321e7db87b6 compat/ipc/TransportHandle.cpp
+source LibIPC Libraries/LibIPC/TransportHandle.cpp 1cb4f15b3319191199273043fce0747d15623fa891b5c5247c9f3e85736f297a compat/ipc/TransportHandle.cpp
 source LibIPC Libraries/LibIPC/RawAttachment.cpp 8cac8f0144b968f6631e7595925ef374ca447cd993d43110963ef60db8eecc65 compat/ipc/RawAttachment.cpp
 source LibIPC Libraries/LibIPC/StartupTransport.cpp 3c490f6de4dc542c8523dbe5faca578b59cf78792b9b067f38e6d568529148c2 compat/ipc/StartupTransport.cpp
 # Helpers are manifest launches with a launch channel (compat/launch), not
 # a socket pair, file actions and SOCKET_TAKEOVER.
-source LibWebView Libraries/LibWebView/Process.cpp 884ab0a2c61db738f735d58fba330e5ecace9faa7858c1b3984b691e34146f39 compat/webview/Process.cpp
+source LibWebView Libraries/LibWebView/Process.cpp 0ca9a6bb68af230aea7a81c9ab3354cf54b02e33b31aab7a37f5835c3811fad0 compat/webview/Process.cpp
 # CuBit libc does not deliver SIGCHLD; poll waitpid(-1, WNOHANG) while children run.
 source LibWebView Libraries/LibWebView/ProcessMonitor.cpp 5cd29ef192eba211f596ae1a4afcef8dbff43fe6aa00c85153c95874460bdcde compat/webview/ProcessMonitor.cpp
 # Core::Process::spawn is a manifest launch through procmgr (no fork or exec).
 source LibCore Libraries/LibCore/Process.cpp 11024daad3b4405ced07e5e15b2a50e4403b9d9f1588d88d06b83d7ec4889b27 compat/core/Process.cpp
 # Pure-Rust LibIPC transport over CuBit channels (<cubit/channels.h>), wire-compatible
 # with compat/ipc/TransportCuBit.cpp, with no epoll/eventfd poller.
-rust Libraries/LibIPC/Rust Libraries/LibIPC/Rust/src/transport_socket.rs 8c21d14ee700c30ea88c06877d7c0bacbfe6680775fcbd4719d79fd2252deead compat/overlay/rust/libipc_rust/transport_socket.rs
+rust Libraries/LibIPC/Rust Libraries/LibIPC/Rust/src/transport_socket.rs 2495db01ad039f2fa6fb2884f0443d4053701d83ae30552c7bfbc41313d7975a compat/overlay/rust/libipc_rust/transport_socket.rs
 rust Libraries/LibIPC/Rust Libraries/LibIPC/Rust/src/poller.rs 53365a1899d3452af0920ce59d391e779ebded98e9ed42c3231dfa65e0d2a72b compat/overlay/rust/libipc_rust/poller.rs
 rust Libraries/LibIPC/Rust Libraries/LibIPC/Rust/src/startup_transport.rs 5c6573f48da234526c3f0f4aed47e2c6898050952dd0df865b832c40ef4da119 compat/overlay/rust/libipc_rust/startup_transport.rs
 # Pure-Rust RequestServer on CuBit: launch channel takeover, HTTP DiskCache off until
 # FS-036 cross-process file locks, and poll(2)-compatible WatchedSocket via mio IoSourceState.
-rust Services/RequestServer/Rust Services/RequestServer/Rust/src/lib.rs 372b5263bf484555593eecfbfeba4c0945bbdd4ec97619cd739a0988578c4132 compat/overlay/rust/requestserver_service/lib.rs
+rust Services/RequestServer/Rust Services/RequestServer/Rust/src/lib.rs b9e75845733407701a3b29d18b7cff58ca38af06060af55df6e19b3d0461a747 compat/overlay/rust/requestserver_service/lib.rs
 rust Services/RequestServer/Rust Services/RequestServer/Rust/src/socket.rs 012e4844ba6d6e347fb48fad10570c0570ca5a1c411a46455f10d9a1076cc508 compat/overlay/rust/requestserver_service/socket.rs

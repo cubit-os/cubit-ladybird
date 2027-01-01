@@ -44,6 +44,7 @@
 
 #include <compat/launch/CoreLaunch.h>
 #include <compat/launch/LadybirdLaunch.h>
+#include <cubit/channels.h>
 
 // compat/cubit/icu-data-parameter.cpp: "@system/x" as the libc's "/x".
 extern "C" char const* cubit_ladybird_unix_spelling(char const* path);
@@ -174,6 +175,8 @@ Vector<ByteString> Process::helper_process_environment(ProcessType type)
         }
         if (type == ProcessType::AudioServer)
             is_allowed |= audio_names.contains_slow(entry.name);
+        if (first_is_one_of(type, ProcessType::WebContent, ProcessType::Compositor))
+            is_allowed |= entry.name == "XDG_CURRENT_DESKTOP"sv;
         if (type == ProcessType::Compositor || type == ProcessType::VideoDecoderServer)
             is_allowed |= any_of(gpu_prefixes, [&](auto prefix) { return entry.name.starts_with(prefix); });
         if (is_allowed)
@@ -214,13 +217,13 @@ static void watch_with_process_reaper(pid_t pid)
 }
 #endif
 
-ErrorOr<Process::ProcessAndTransport> Process::spawn_with_transport(ProcessType type, Core::ProcessSpawnOptions const& options, bool capture_output)
+ErrorOr<Process> Process::spawn_with_startup_channel(ProcessType type, Core::ProcessSpawnOptions const& options, bool capture_output, IPC::TransportHandle const& helper_end)
 {
-    auto [core_process, transport, output_capture] = TRY(spawn_and_connect_to_process(type, options, capture_output));
+    auto [core_process, output_capture] = TRY(spawn_process(type, options, capture_output, helper_end));
 
     Process process { type, nullptr, move(core_process) };
     process.m_output_capture = move(output_capture);
-    return ProcessAndTransport { move(process), move(transport) };
+    return process;
 }
 
 // The lifetime, environment and input that every helper is spawned with, whether or not it is connected to over IPC.
@@ -251,7 +254,7 @@ ErrorOr<Core::Process> Process::spawn_without_transport(ProcessType type, Core::
     return process;
 }
 
-ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(ProcessType type, Core::ProcessSpawnOptions const& options, bool)
+ErrorOr<Process::ProcessAndOutputCapture> Process::spawn_process(ProcessType type, Core::ProcessSpawnOptions const& options, bool, IPC::TransportHandle const& helper_end)
 {
     // CuBit: a helper's outlets are its manifest's; there are no pipes to
     // capture its output through.
@@ -413,11 +416,19 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     spawn_options.environment = {};
     CuBitPort::arm_core_launch(&pending);
     process = TRY(Core::Process::spawn(spawn_options));
-    auto transport = TRY(IPC::Transport::adopt_channel(pending.channel));
+    auto ticket = helper_end.take_startup_ticket(pending.channel);
+    if (ticket.is_error()) {
+        cubit_channel_close(pending.channel);
+        return ticket.release_error();
+    }
+    auto sent = CuBitPort::send_startup_ticket(pending.channel, ticket.value().words);
+    cubit_channel_close(pending.channel);
+    if (sent.is_error())
+        return sent.release_error();
 #endif
 
     terminate_process_on_failure.disarm();
-    return ProcessAndIPCTransport { process.release_value(), move(transport), move(output_capture) };
+    return ProcessAndOutputCapture { process.release_value(), move(output_capture) };
 }
 
 ErrorOr<Optional<pid_t>> Process::get_process_pid(StringView process_name, StringView pid_path)

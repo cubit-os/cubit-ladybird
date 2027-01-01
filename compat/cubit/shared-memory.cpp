@@ -93,8 +93,17 @@ int cubit_port_memory_clone(int fd);
 int cubit_port_memory_adopt(void* base, size_t size, uint64_t grant, int read_only);
 }
 
-// <cubit/channels.h>: gives a received mapping back.
+// <cubit/channels.h>: gives a received mapping back or closes a channel end.
 extern "C" int cubit_channel_unmap(uint64_t grant);
+extern "C" void cubit_channel_close(void* end);
+
+extern "C" {
+int cubit_port_rust_token_alloc_channel(void* channel);
+int cubit_port_rust_token_alloc_attached_channel(void* channel);
+int cubit_port_rust_token_alloc_ticket(uint64_t w0, uint64_t w1, uint64_t w2);
+int cubit_port_rust_token_take(int fd, void** channel_out, uint64_t* ticket_out);
+void cubit_port_rust_token_close(int fd);
+}
 
 namespace {
 
@@ -114,9 +123,6 @@ struct Region {
     uint64_t grant { 0 };    // received: the grant it maps (0: own memory)
     bool read_only { false }; // received read-only (a child passed on)
     int seals { 0 };
-    // Granted to a peer: kept for good, since the peer may map it for as
-    // long as it likes. FIXME: free it when every grant of it has retired.
-    bool shared { false };
 };
 
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -175,7 +181,7 @@ int new_region()
 
 void release_if_unused(Region& region)
 {
-    if (region.descriptors != 0 || region.mappings != 0 || region.shared)
+    if (region.descriptors != 0 || region.mappings != 0)
         return;
     if (region.grant != 0)
         cubit_channel_unmap(region.grant);
@@ -247,7 +253,11 @@ extern "C" void* cubit_port_memory_mmap(size_t length, int protection, int flags
     *handled = region != nullptr;
     if (!region)
         return MAP_FAILED;
-    if ((flags & MAP_TYPE) != MAP_SHARED || (flags & MAP_FIXED) || offset < 0
+    bool const private_immutable_read =
+        (flags & MAP_TYPE) == MAP_PRIVATE
+        && (protection & PROT_WRITE) == 0
+        && (region->read_only || (region->seals & F_SEAL_WRITE) != 0);
+    if (((flags & MAP_TYPE) != MAP_SHARED && !private_immutable_read) || (flags & MAP_FIXED) || offset < 0
         || static_cast<size_t>(offset) % PAGE != 0
         || static_cast<size_t>(offset) + length > region->capacity) {
         errno = EINVAL;
@@ -289,18 +299,15 @@ extern "C" int __wrap_munmap(void* address, size_t length)
     return __real_munmap(address, length);
 }
 
-// Optional hooks provided by LibIPC (compat/ipc/RawAttachment.cpp) and
-// libipc_rust (compat/overlay/rust/libipc_rust/transport_socket.rs) to release
-// CuBit channel/ticket token fds when Rust drops an OwnedFd.
+// Optional hook provided by LibIPC (compat/ipc/RawAttachment.cpp) to release
+// CuBit raw attachment token fds when Rust drops an OwnedFd.
 extern "C" void cubit_port_raw_attachment_close(int fd) __attribute__((weak));
-extern "C" void cubit_port_rust_token_close(int fd) __attribute__((weak));
 
 extern "C" int __wrap_close(int fd)
 {
     if (cubit_port_raw_attachment_close)
         cubit_port_raw_attachment_close(fd);
-    if (cubit_port_rust_token_close)
-        cubit_port_rust_token_close(fd);
+    cubit_port_rust_token_close(fd);
     {
         Locker locker;
         if (auto* region = region_for(fd)) {
@@ -597,9 +604,161 @@ extern "C" int cubit_port_memory_adopt(void* base, size_t size, uint64_t grant, 
     return fd;
 }
 
-extern "C" void cubit_port_memory_keep(int fd)
+extern "C" void cubit_port_memory_keep(int)
 {
-    Locker locker;
-    if (auto* region = region_for(fd))
-        region->shared = true;
+    // Kernel CAP_MEMORY (Wrap_Owned_Label -> buildPinned) pins every physical
+    // frame via Frame_Pins for the lifetime of the CAP_MEMORY object and all
+    // peer mappings, so the sender can safely unmap its own owned region as
+    // soon as its local descriptors and mappings drop; Frame_Pins defers
+    // reclamation until the last peer calls cubit_channel_unmap().
+}
+
+// ---- Process-global token table for Rust <-> C++ CuBit channel / ticket handoff ----
+// Kept in one C++ translation unit (shared-memory.cpp) rather than inside
+// libipc_rust because Ladybird links multiple independent Rust staticlibs
+// (libgfx_rust, libweb_rust, compositor_core, hub_service, ...) into one
+// process; a Rust `static` would be duplicated per staticlib.
+
+namespace {
+
+constexpr size_t MAXIMUM_RUST_TOKENS = 4096;
+
+enum class RustTokenKind : uint8_t {
+    Empty = 0,
+    Channel = 1,
+    Ticket = 2,
+    AttachedChannel = 3,
+};
+
+struct RustToken {
+    RustTokenKind kind { RustTokenKind::Empty };
+    void* channel { nullptr };
+    uint64_t ticket[3] { 0, 0, 0 };
+};
+
+pthread_mutex_t rust_token_lock = PTHREAD_MUTEX_INITIALIZER;
+RustToken rust_tokens[MAXIMUM_RUST_TOKENS];
+uint16_t rust_token_of_fd[MAXIMUM_DESCRIPTOR];
+
+struct RustTokenLocker {
+    RustTokenLocker() { pthread_mutex_lock(&rust_token_lock); }
+    ~RustTokenLocker() { pthread_mutex_unlock(&rust_token_lock); }
+};
+
+int alloc_rust_token(RustToken entry)
+{
+    int pipe_ends[2];
+    if (pipe2(pipe_ends, O_CLOEXEC) != 0) {
+        if (entry.channel)
+            cubit_channel_close(entry.channel);
+        return -1;
+    }
+    __real_close(pipe_ends[1]);
+    int fd = pipe_ends[0];
+    if (fd < 0 || fd >= MAXIMUM_DESCRIPTOR) {
+        __real_close(fd);
+        if (entry.channel)
+            cubit_channel_close(entry.channel);
+        errno = EMFILE;
+        return -1;
+    }
+    RustTokenLocker locker;
+    for (size_t i = 0; i < MAXIMUM_RUST_TOKENS; ++i) {
+        if (rust_tokens[i].kind == RustTokenKind::Empty) {
+            rust_tokens[i] = entry;
+            rust_token_of_fd[fd] = static_cast<uint16_t>(i + 1);
+            return fd;
+        }
+    }
+    __real_close(fd);
+    if (entry.channel)
+        cubit_channel_close(entry.channel);
+    errno = ENFILE;
+    return -1;
+}
+
+}
+
+extern "C" int cubit_port_rust_token_alloc_channel(void* channel)
+{
+    if (!channel) {
+        errno = EINVAL;
+        return -1;
+    }
+    RustToken entry {};
+    entry.kind = RustTokenKind::Channel;
+    entry.channel = channel;
+    return alloc_rust_token(entry);
+}
+
+extern "C" int cubit_port_rust_token_alloc_attached_channel(void* channel)
+{
+    if (!channel) {
+        errno = EINVAL;
+        return -1;
+    }
+    RustToken entry {};
+    entry.kind = RustTokenKind::AttachedChannel;
+    entry.channel = channel;
+    return alloc_rust_token(entry);
+}
+
+extern "C" int cubit_port_rust_token_alloc_ticket(uint64_t w0, uint64_t w1, uint64_t w2)
+{
+    RustToken entry {};
+    entry.kind = RustTokenKind::Ticket;
+    entry.ticket[0] = w0;
+    entry.ticket[1] = w1;
+    entry.ticket[2] = w2;
+    return alloc_rust_token(entry);
+}
+
+extern "C" int cubit_port_rust_token_take(int fd, void** channel_out, uint64_t* ticket_out)
+{
+    if (fd < 0 || fd >= MAXIMUM_DESCRIPTOR)
+        return 0;
+    RustToken entry {};
+    {
+        RustTokenLocker locker;
+        uint16_t slot = rust_token_of_fd[fd];
+        if (slot == 0)
+            return 0;
+        rust_token_of_fd[fd] = 0;
+        entry = rust_tokens[slot - 1];
+        rust_tokens[slot - 1] = RustToken {};
+    }
+    if (entry.kind == RustTokenKind::Channel || entry.kind == RustTokenKind::AttachedChannel) {
+        if (channel_out)
+            *channel_out = entry.channel;
+        return static_cast<int>(entry.kind);
+    }
+    if (entry.kind == RustTokenKind::Ticket) {
+        if (ticket_out) {
+            ticket_out[0] = entry.ticket[0];
+            ticket_out[1] = entry.ticket[1];
+            ticket_out[2] = entry.ticket[2];
+        }
+        return static_cast<int>(entry.kind);
+    }
+    return 0;
+}
+
+extern "C" void cubit_port_rust_token_close(int fd)
+{
+    if (fd < 0 || fd >= MAXIMUM_DESCRIPTOR)
+        return;
+    void* channel_to_close = nullptr;
+    {
+        RustTokenLocker locker;
+        uint16_t slot = rust_token_of_fd[fd];
+        if (slot == 0)
+            return;
+        rust_token_of_fd[fd] = 0;
+        auto& entry = rust_tokens[slot - 1];
+        if (entry.kind == RustTokenKind::Channel || entry.kind == RustTokenKind::AttachedChannel)
+            channel_to_close = entry.channel;
+        entry = RustToken {};
+    }
+    if (channel_to_close)
+        cubit_channel_close(channel_to_close);
 }

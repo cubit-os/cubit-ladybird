@@ -96,13 +96,17 @@ include(compile_options)
 add_compile_options(-Wno-error=missing-field-initializers)
 # On CuBit (static builds, no dlopen of .so), LibMediaCodecs links the static
 # FFmpeg archives directly rather than probing for libavcodec-ladybird.so.
-set(mirrored_check_deps_sha256 d2bfdfd0516dcdaf1ab7cfeefab2c3fa770b4348ff658e5fe30c1dc6505a88a4)
+set(mirrored_check_deps_sha256 eede432775bf705944efc30c2676b49a824c93770e86ef27d12064df50fb7520)
 file(SHA256 "${LADYBIRD_SOURCE_DIR}/Meta/CMake/check_for_dependencies.cmake" upstream_check_deps_sha256)
 if (NOT upstream_check_deps_sha256 STREQUAL mirrored_check_deps_sha256)
     message(FATAL_ERROR "Ladybird's Meta/CMake/check_for_dependencies.cmake changed (sha256 ${upstream_check_deps_sha256}, "
         "mirrored ${mirrored_check_deps_sha256}): review static FFmpeg handling in cmake/CMakeLists.txt.")
 endif()
 file(READ "${LADYBIRD_SOURCE_DIR}/Meta/CMake/check_for_dependencies.cmake" _check_deps_text)
+string(REPLACE
+    "include(\"\${CMAKE_CURRENT_LIST_DIR}/find_program.cmake\")"
+    "include(\"${LADYBIRD_SOURCE_DIR}/Meta/CMake/find_program.cmake\")"
+    _check_deps_text "${_check_deps_text}")
 string(REPLACE
     "if (LINUX AND NOT ANDROID)\n    foreach (library IN ITEMS AVCODEC LIBSWRESAMPLE)"
     "if (FALSE)\n    foreach (library IN ITEMS AVCODEC LIBSWRESAMPLE)"
@@ -150,7 +154,7 @@ include(lagom_install)
 # - On both CuBit and linux-musl builds, host-executed Rust build tools
 #   (build_rust_binary, e.g. ua_stylesheet_compiler) link with musl-rust-linker
 #   (static Linux musl + libgcc_eh) so they run on the build host.
-set(mirrored_rust_crate_sha256 898e2030c4505069ff4e81d7304ab36e1c52b672d2a019fb644d6ef9589f130a)
+set(mirrored_rust_crate_sha256 4117d17a0dabbbb23d4225e48cf9bc63beeba32da645920f5df7e316a332c395)
 file(SHA256 "${LADYBIRD_SOURCE_DIR}/Meta/CMake/rust_crate.cmake" upstream_rust_crate_sha256)
 if (NOT upstream_rust_crate_sha256 STREQUAL mirrored_rust_crate_sha256)
     message(FATAL_ERROR "Ladybird's Meta/CMake/rust_crate.cmake changed (sha256 ${upstream_rust_crate_sha256}, "
@@ -174,6 +178,7 @@ string(REPLACE
     "            \"CARGO_TARGET_\${target_upper}_LINKER=\${_cubit_rust_linker}\""
     _rust_crate_text "${_rust_crate_text}")
 file(WRITE "${CMAKE_BINARY_DIR}/cubit-cmake/rust_crate.cmake" "${_rust_crate_text}")
+set(LADYBIRD_CARGO_REPLAY OFF CACHE BOOL "Build Rust crates with cargo directly for CuBit overlay workspace" FORCE)
 include(rust_crate)
 if (LINUX AND HAS_FONTCONFIG AND ENABLE_GUI_TARGETS)
     include(noto_emoji)
@@ -232,13 +237,13 @@ endif()
 # Mirror Ladybird's Services/CMakeLists.txt without CameraServer (which requires
 # PipeWire on Linux; CuBit has no PipeWire daemon). Guarded by SHA-256 so any
 # new upstream helper triggers a deliberate review.
-set(mirrored_services_sha256 6fb8e0eca9cecdb6eb8ed9653a42fcd2786e07d8cfd287221b8aa76eff5c53e7)
+set(mirrored_services_sha256 ad6d68c39f733922ab221c8799ffc58170aea995b65424c30f45f5daf4b52735)
 file(SHA256 "${LADYBIRD_SOURCE_DIR}/Services/CMakeLists.txt" upstream_services_sha256)
 if (NOT upstream_services_sha256 STREQUAL mirrored_services_sha256)
     message(FATAL_ERROR "Ladybird's Services/CMakeLists.txt changed (sha256 ${upstream_services_sha256}, "
         "mirrored ${mirrored_services_sha256}): update the Services list in cmake/CMakeLists.txt.")
 endif()
-list(REMOVE_ITEM ladybird_helper_processes CameraServer CrashSymbolizer)
+list(REMOVE_ITEM ladybird_helper_processes CameraServer CrashSymbolizer ScreenCaptureServer)
 foreach (service IN ITEMS AudioServer Compositor Hub ImageDecoder MediaServer
         RequestServer SystemProbe VideoDecoderServer WebContent WebDriver WebRTCClient)
     add_subdirectory("${LADYBIRD_SOURCE_DIR}/Services/${service}" "Services/${service}")
@@ -286,7 +291,7 @@ set(cubit_source_swaps
     "RequestServer|Services/RequestServer/SandboxLinux.cpp|946613f8b87828e675bb38235c3990fdef1803ed163716f3b640a7e080d4f269|compat/sandbox/SandboxCuBit.cpp"
     "WebContent|Services/RendererSandboxLinux.cpp|16dcdab0c7ccd36020e4011e5c098f5d984354620b0b23e49cf9c27bab84c4ed|compat/sandbox/SandboxCuBit.cpp"
     "ImageDecoder|Services/ImageDecoder/SandboxLinux.cpp|b949297fa6e67bba8064428741a08b06451e3784139c5caaa315f82192f07eb1|compat/sandbox/SandboxCuBit.cpp"
-    "Compositor|Services/Compositor/SandboxLinux.cpp|e2ed5f6057b03c1ebcd97d698652a06fe2b770f28a9ad3d66e58bf9a13504fd5|compat/sandbox/SandboxCuBit.cpp"
+    "Compositor|Services/Compositor/SandboxLinux.cpp|b5c519a2cc12d4da357a0a01e2bf7f47a2f19f06d2c15b01887e2c7cda4e223b|compat/sandbox/SandboxCuBit.cpp"
     "MediaServer|Services/MediaServer/SandboxLinux.cpp|433511dc8307d1e0a35de2a11f8b1467b0117e41c5dd7f3dc981b1246045d1ee|compat/sandbox/SandboxCuBit.cpp"
     "AudioServer|Services/AudioServer/SandboxLinux.cpp|9e1d011f1683ea4d49ca402f130c4da43fe9140a7242596fb687c9679cfcff95|compat/sandbox/SandboxCuBit.cpp"
     "VideoDecoderServer|Services/VideoDecoderServer/SandboxLinux.cpp|e1a5ad0dce9eaaaa0879a601aa058848a95e5100d4044b7a34d76b1165657e07|compat/sandbox/SandboxCuBit.cpp"

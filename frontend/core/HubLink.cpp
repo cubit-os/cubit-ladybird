@@ -164,12 +164,6 @@ void HubLink::view_loading_state_change(u64 view_id, bool is_loading)
     m_core.notify(CB_NOTICE_STATE, view_id);
 }
 
-void HubLink::view_load_start(u64 view_id)
-{
-    m_core.with_tab(view_id, [&](Tab& tab) { tab.loading = true; });
-    m_core.notify(CB_NOTICE_STATE, view_id);
-}
-
 void HubLink::view_load_finish(u64 view_id, URL::URL url)
 {
     m_core.with_tab(view_id, [&](Tab& tab) {
@@ -261,9 +255,9 @@ void HubLink::view_request_context_menu(u64 view_id, WebView::ContextMenuRequest
 {
     u32 flags = 0;
     ByteString link;
-    if (request.link_navigation.has_value()) {
+    if (request.link_url.has_value()) {
         flags |= CB_CONTEXT_LINK;
-        link = request.link_navigation->url.serialize().to_byte_string();
+        link = request.link_url->serialize().to_byte_string();
     }
     if (request.kind == WebView::ContextMenuKind::Image)
         flags |= CB_CONTEXT_IMAGE;
@@ -271,7 +265,7 @@ void HubLink::view_request_context_menu(u64 view_id, WebView::ContextMenuRequest
         flags |= CB_CONTEXT_EDITABLE;
     if (request.selected_text.has_value() && !request.selected_text->is_empty())
         flags |= CB_CONTEXT_SELECTION;
-    m_core.with_tab(view_id, [&](Tab& tab) { tab.context_link = move(request.link_navigation); });
+    m_core.with_tab(view_id, [&](Tab& tab) { tab.context_link = move(request.link_url); });
 
     // The link, if any, is the notice's text.
     cb_notice notice {};
@@ -291,22 +285,25 @@ void HubLink::app_set_clipboard_text(String text, WebView::Application::Clipboar
     m_core.notify(CB_NOTICE_CLIPBOARD_WRITE, CB_NO_TAB, text.bytes_as_string_view());
 }
 
-void HubLink::app_read_clipboard_text(u64 request_id, WebView::Application::ClipboardType type)
+void HubLink::app_read_clipboard_text(WebView::Application::ClipboardType type, IPC::Reply<Utf16String> reply)
 {
     if (type != WebView::Application::ClipboardType::Text) {
-        async_answer_clipboard_text(request_id, Utf16String {});
+        reply(Utf16String {});
         return;
     }
+    auto request_id = ++m_next_clipboard_request_id;
+    m_text_reads.set(request_id, move(reply));
     cb_notice notice {};
     notice.kind = CB_NOTICE_CLIPBOARD_READ;
     notice.request = request_id;
     m_core.notify(move(notice));
 }
 
-void HubLink::app_read_clipboard_item(u64 request_id)
+void HubLink::app_read_clipboard_item(IPC::Reply<Web::Clipboard::SystemClipboardItem> reply)
 {
     // A paste: the window answers with the text it holds for the chord.
-    m_item_reads.set(request_id);
+    auto request_id = ++m_next_clipboard_request_id;
+    m_item_reads.set(request_id, move(reply));
     cb_notice notice {};
     notice.kind = CB_NOTICE_CLIPBOARD_READ;
     notice.request = request_id;
@@ -315,38 +312,52 @@ void HubLink::app_read_clipboard_item(u64 request_id)
 
 void HubLink::answer_clipboard(u64 request_id, StringView text)
 {
-    if (!m_item_reads.remove(request_id)) {
-        async_answer_clipboard_text(request_id, Utf16String::from_utf8_with_replacement_character(text));
+    if (auto reply = m_text_reads.take(request_id); reply.has_value()) {
+        (*reply)(Utf16String::from_utf8_with_replacement_character(text));
         return;
     }
-    Web::Clipboard::SystemClipboardItem item;
-    if (!text.is_empty())
-        item.system_clipboard_representations.append({ .name = "text/plain"_string, .data = ByteString { text } });
-    async_answer_clipboard_item(request_id, move(item));
+    if (auto reply = m_item_reads.take(request_id); reply.has_value()) {
+        Web::Clipboard::SystemClipboardItem item;
+        if (!text.is_empty())
+            item.system_clipboard_representations.append({ .name = "text/plain"_string, .data = ByteString { text } });
+        (*reply)(move(item));
+    }
 }
 
-void HubLink::view_selected_text(u64, u64, Optional<ByteString> text)
+void HubLink::answer_dialog(u64 view_id, bool accepted, Utf16String response)
 {
-    if (text.has_value() && !text->is_empty())
-        m_core.notify(CB_NOTICE_CLIPBOARD_WRITE, CB_NO_TAB, text->view());
+    if (auto reply = m_alert_replies.take(view_id); reply.has_value()) {
+        (*reply)();
+        return;
+    }
+    if (auto reply = m_confirm_replies.take(view_id); reply.has_value()) {
+        (*reply)(accepted);
+        return;
+    }
+    if (auto reply = m_prompt_replies.take(view_id); reply.has_value()) {
+        (*reply)(accepted ? Optional<Utf16String> { move(response) } : Optional<Utf16String> {});
+    }
 }
 
-void HubLink::view_request_alert(u64 view_id, Utf16String message)
+void HubLink::view_request_alert(u64 view_id, URL::Origin, Utf16String message, IPC::Reply<> reply)
 {
+    m_alert_replies.set(view_id, move(reply));
     m_core.note_dialog(view_id, CB_DIALOG_ALERT);
     auto text = message.to_utf8();
     m_core.notify(CB_NOTICE_DIALOG, view_id, text.bytes_as_string_view(), CB_DIALOG_ALERT);
 }
 
-void HubLink::view_request_confirm(u64 view_id, Utf16String message)
+void HubLink::view_request_confirm(u64 view_id, URL::Origin, Utf16String message, IPC::Reply<bool> reply)
 {
+    m_confirm_replies.set(view_id, move(reply));
     m_core.note_dialog(view_id, CB_DIALOG_CONFIRM);
     auto text = message.to_utf8();
     m_core.notify(CB_NOTICE_DIALOG, view_id, text.bytes_as_string_view(), CB_DIALOG_CONFIRM);
 }
 
-void HubLink::view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value)
+void HubLink::view_request_prompt(u64 view_id, URL::Origin, Utf16String message, Utf16String default_value, IPC::Reply<Optional<Utf16String>> reply)
 {
+    m_prompt_replies.set(view_id, move(reply));
     m_core.note_dialog(view_id, CB_DIALOG_PROMPT);
     auto text = message.to_utf8();
     auto answer = default_value.to_utf8();
@@ -390,7 +401,7 @@ void HubLink::app_open_view_in_new_tab(u64 view_id, Optional<u64>, WebView::IsPr
 void HubLink::app_open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab, Optional<u64>, WebView::IsPrivate)
 {
     auto view_id = m_core.adopt_new_view(m_core.default_viewport());
-    async_view_load_navigation(view_id, navigation);
+    async_view_load_held_navigation(view_id, navigation.navigation_id);
     m_core.notify(CB_NOTICE_ADOPT_TAB, view_id, {}, activate_tab == Web::HTML::ActivateTab::Yes ? CB_OPEN_ACTIVATE : 0);
 }
 

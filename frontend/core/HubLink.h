@@ -17,7 +17,7 @@
 
 #include <Hub/HubClientEndpoint.h>
 #include <Hub/HubServerEndpoint.h>
-#include <AK/HashTable.h>
+#include <AK/HashMap.h>
 #include <LibIPC/ConnectionToServer.h>
 
 namespace CuBitBrowser {
@@ -47,7 +47,6 @@ public:
     virtual void view_title_change(u64 view_id, Utf16String title) override;
     virtual void view_url_change(u64 view_id, URL::URL url) override;
     virtual void view_loading_state_change(u64 view_id, bool is_loading) override;
-    virtual void view_load_start(u64 view_id) override;
     virtual void view_load_finish(u64 view_id, URL::URL url) override;
     virtual void view_link_hover(u64 view_id, URL::URL url) override;
     virtual void view_link_unhover(u64 view_id) override;
@@ -63,12 +62,11 @@ public:
     // What the page asks of the window.
     virtual void view_request_context_menu(u64 view_id, WebView::ContextMenuRequest request) override;
     virtual void app_set_clipboard_text(String text, WebView::Application::ClipboardType type) override;
-    virtual void app_read_clipboard_text(u64 request_id, WebView::Application::ClipboardType type) override;
-    virtual void app_read_clipboard_item(u64 request_id) override;
-    virtual void view_selected_text(u64 view_id, u64 request_id, Optional<ByteString> text) override;
-    virtual void view_request_alert(u64 view_id, Utf16String message) override;
-    virtual void view_request_confirm(u64 view_id, Utf16String message) override;
-    virtual void view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value) override;
+    virtual void app_read_clipboard_text(WebView::Application::ClipboardType type, IPC::Reply<Utf16String> reply) override;
+    virtual void app_read_clipboard_item(IPC::Reply<Web::Clipboard::SystemClipboardItem> reply) override;
+    virtual void view_request_alert(u64 view_id, URL::Origin origin, Utf16String message, IPC::Reply<> reply) override;
+    virtual void view_request_confirm(u64 view_id, URL::Origin origin, Utf16String message, IPC::Reply<bool> reply) override;
+    virtual void view_request_prompt(u64 view_id, URL::Origin origin, Utf16String message, Utf16String default_value, IPC::Reply<Optional<Utf16String>> reply) override;
 
     // History, favicons, and the window's own pages (Stores).
     virtual void view_visited_page(u64 view_id, URL::URL url, Optional<String> title, WebView::HistoryVisitTransition transition) override;
@@ -90,11 +88,17 @@ public:
 
     // Answer a clipboard read the window was asked for (notice CLIPBOARD_READ).
     void answer_clipboard(u64 request_id, StringView text);
+    // Answer a modal JS dialog the page asked for (notice DIALOG).
+    void answer_dialog(u64 view_id, bool accepted, Utf16String response);
 
 private:
     virtual void die() override;
-    // Reads asked for as items (a paste) rather than text (a script's read).
-    HashTable<u64> m_item_reads;
+    u64 m_next_clipboard_request_id { 0 };
+    HashMap<u64, IPC::Reply<Utf16String>> m_text_reads;
+    HashMap<u64, IPC::Reply<Web::Clipboard::SystemClipboardItem>> m_item_reads;
+    HashMap<u64, IPC::Reply<>> m_alert_replies;
+    HashMap<u64, IPC::Reply<bool>> m_confirm_replies;
+    HashMap<u64, IPC::Reply<Optional<Utf16String>>> m_prompt_replies;
 
     BrowserCore& m_core;
 

@@ -16,6 +16,10 @@
 
 //! The RequestServer service: the process that makes the network requests of the browser.
 
+// The unit tests link through it what the libraries that link the crate link it with.
+#[cfg(test)]
+use ladybird_test_links as _;
+
 #[cfg(any(feature = "allocator", test))]
 extern crate ladybird_allocator;
 
@@ -48,8 +52,6 @@ mod socket;
 mod stats_log;
 #[cfg(target_os = "macos")]
 mod system_trust_macos;
-#[cfg(windows)]
-mod system_trust_windows;
 mod tls;
 
 mod websocket;
@@ -264,7 +266,7 @@ mod cubit_sqlite_vfs {
 mod entry {
     use core::ffi::c_void;
     use libhttp_rust::disk_cache::{DiskCache, Mode as DiskCacheMode};
-    use libipc_rust::transport::Transport;
+    use libipc_rust::startup_transport::take_over_startup_transport;
     use std::ffi::CString;
     use std::path::{Path, PathBuf};
 
@@ -273,11 +275,6 @@ mod entry {
     use crate::server::{self, Options};
     use crate::stats_log::{SampleAllocators, StatsLog};
     use crate::tls;
-
-    /// Takes over this helper's CuBit launch channel (<cubit/channels.h> cubit_channel_launcher).
-    fn take_over_transport(_: &str) -> Result<Transport, String> {
-        Transport::take_launch_channel().map_err(|error| format!("could not take CuBit launch channel: {error}"))
-    }
 
     /// Bytes that one side of the C++ boundary lends to the other for the duration of a call.
     #[repr(C)]
@@ -467,6 +464,7 @@ mod entry {
             certificate_path: (!certificate_path.is_empty())
                 .then(|| CString::new(certificate_path).ok())
                 .flatten(),
+            waits_for_system_certificates: cfg!(windows),
             is_test_mode: ffi_options.is_test_mode,
             resource_substitutions,
             curl_wakes_all_pending_transfers: ffi_options.curl_wakes_all_pending_transfers,
@@ -496,7 +494,7 @@ mod entry {
 
         // SAFETY: The caller promises that the bytes are readable.
         let mach_server_name = unsafe { ffi_options.mach_server_name.to_string() };
-        let transport = take_over_transport(&mach_server_name)?;
+        let transport = take_over_startup_transport(&mach_server_name)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
